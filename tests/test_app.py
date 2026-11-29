@@ -111,9 +111,8 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertIn(b'id="provider-listing-status-filter"', page.data)
         self.assertIn(b'id="provider-applicant-search"', page.data)
         self.assertIn(b'id="job-application-response-metrics"', page.data)
-        self.assertIn(b'href="#star-story-bank"', page.data)
-        self.assertIn(b'id="star-story-form"', page.data)
-        self.assertIn(b"not sent to Gemini", page.data)
+        self.assertNotIn(b'href="#star-story-bank"', page.data)
+        self.assertNotIn(b'id="star-story-form"', page.data)
         self.assertIn(b'not a hiring score or a hiring recommendation', page.data)
         self.assertIn(b'id="provider-applicant-board"', page.data)
         self.assertIn(
@@ -133,6 +132,9 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertIn(b'aria-label="Open profile"', page.data)
         self.assertIn(b'id="my-profile" data-page-view data-page-title="My Profile"', page.data)
         self.assertIn(b'id="my-profile-form"', page.data)
+        self.assertIn(b'id="profile-resume-form"', page.data)
+        self.assertIn(b'id="profile-resume-consent"', page.data)
+        self.assertIn(b'id="profile-resume-skills"', page.data)
         self.assertIn(b'id="my-profile-current-role"', page.data)
         self.assertIn(b'id="my-profile-skills"', page.data)
         self.assertIn(b'id="my-profile-education"', page.data)
@@ -253,32 +255,6 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertIn("create policy \"Job seekers can view their saved jobs\"", migration)
         self.assertIn("create policy \"Job seekers can save jobs\"", migration)
         self.assertIn("create policy \"Job seekers can remove saved jobs\"", migration)
-
-    def test_star_story_migration_limits_access_and_text_to_the_owner(self):
-        migration = (
-            Path(__file__).parents[1]
-            / "backend"
-            / "migrations"
-            / "phase25_star_story_bank.sql"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn("create table if not exists public.star_stories", migration)
-        self.assertIn("alter table public.star_stories enable row level security", migration)
-        self.assertIn("user_id = (select auth.uid())", migration)
-        self.assertNotIn("is_job_provider", migration)
-        self.assertIn("(select public.is_job_seeker())", migration)
-        self.assertIn("for select", migration)
-        self.assertIn("for insert", migration)
-        self.assertIn("for update", migration)
-        self.assertIn("for delete", migration)
-        self.assertIn("star_stories_total_text_limit", migration)
-        self.assertIn("star_story_skill_tags_valid", migration)
-        self.assertIn("notify pgrst, 'reload schema'", migration)
-        policies = migration.split(
-            "alter table public.star_stories enable row level security", 1
-        )[1].split("revoke all on public.star_stories", 1)[0]
-        self.assertEqual(policies.count("(select auth.uid())"), 5)
-        self.assertEqual(policies.count("(select public.is_job_seeker())"), 5)
 
     def test_employer_response_migration_exposes_only_thresholded_aggregates(self):
         migration = (
@@ -431,6 +407,139 @@ class CareerLensApiTests(unittest.TestCase):
         file.read.return_value = b"not a PDF"
         with self.assertRaisesRegex(ValueError, "valid PDF"):
             app_module.read_pdf_upload(file)
+
+    def test_smart_profile_migration_is_owner_only_and_private(self):
+        migration = (
+            Path(__file__).parents[1]
+            / "backend"
+            / "migrations"
+            / "phase14_smart_profile.sql"
+        ).read_text(encoding="utf-8")
+        self.assertIn("create table if not exists public.profile_resume_data", migration)
+        self.assertIn("user_id uuid primary key", migration)
+        self.assertIn("extracted_skills jsonb", migration)
+        self.assertIn("extracted_text_summary text", migration)
+        self.assertIn("consent_given boolean", migration)
+        self.assertIn("consent_at timestamptz", migration)
+        self.assertIn("create table if not exists public.alert_preferences", migration)
+        self.assertIn("profile-resumes", migration)
+        self.assertIn("alter table public.profile_resume_data enable row level security", migration)
+        self.assertIn("user_id = (select auth.uid())", migration)
+        self.assertIn("(select public.is_job_seeker())", migration)
+        self.assertIn("storage.foldername(name))[1] = (select auth.uid())::text", migration)
+        self.assertNotIn("service_role", migration)
+
+    def test_smart_profile_requires_consent_and_seeker_role(self):
+        denied = ({"error": "Job seekers only."}, 403)
+        with patch.object(
+            app_module,
+            "verify_supabase_job_seeker_identity",
+            return_value=(None, denied),
+        ), patch.object(app_module, "supabase_rest_request") as rest_request:
+            provider = self.client.post(
+                "/api/profile-resume",
+                headers={"Authorization": "Bearer provider-session"},
+                data={"consent": "true"},
+            )
+        self.assertEqual(provider.status_code, 403)
+        rest_request.assert_not_called()
+
+        user = {"id": "11111111-1111-4111-8111-111111111111"}
+        with (
+            patch.object(
+                app_module,
+                "verify_supabase_job_seeker_identity",
+                return_value=(user, None),
+            ),
+            patch.object(app_module, "supabase_rest_request") as rest_request,
+            patch.object(app_module, "supabase_storage_request") as storage_request,
+        ):
+            response = self.client.post(
+                "/api/profile-resume",
+                headers={"Authorization": "Bearer seeker-session"},
+                data={
+                    "consent": "false",
+                    "resume": (io.BytesIO(create_pdf("Python")), "resume.pdf", "application/pdf"),
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Confirm", response.json["error"])
+        rest_request.assert_not_called()
+        storage_request.assert_not_called()
+
+    def test_smart_profile_upload_returns_metadata_without_private_path(self):
+        user = {"id": "11111111-1111-4111-8111-111111111111"}
+        with (
+            patch.object(
+                app_module,
+                "verify_supabase_job_seeker_identity",
+                return_value=(user, None),
+            ),
+            patch.object(app_module, "extract_resume_text", return_value="Built Python APIs."),
+            patch.object(app_module, "supabase_rest_request", side_effect=[
+                (200, []),
+                (201, [{
+                    "uploaded_at": "2026-11-29T00:00:00+00:00",
+                    "extracted_skills": ["Python"],
+                    "consent_given": True,
+                    "consent_at": "2026-11-29T00:00:00+00:00",
+                }]),
+            ]),
+            patch.object(app_module, "supabase_storage_request", return_value=(201, {})) as storage_request,
+        ):
+            response = self.client.post(
+                "/api/profile-resume",
+                headers={"Authorization": "Bearer seeker-session"},
+                data={
+                    "consent": "true",
+                    "resume": (io.BytesIO(create_pdf("Python")), "resume.pdf", "application/pdf"),
+                },
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json["resume"]["extracted_skills"], ["Python"])
+        self.assertNotIn("file_path", response.json["resume"])
+        self.assertEqual(storage_request.call_args.kwargs["bucket"], "profile-resumes")
+
+    def test_smart_profile_get_and_delete_remove_owner_data_and_file(self):
+        with (
+            patch.object(app_module, "verify_supabase_job_seeker", return_value=None),
+            patch.object(app_module, "supabase_rest_request", return_value=(200, [{
+                "uploaded_at": "2026-11-29T00:00:00+00:00",
+                "extracted_skills": ["Python", "Flask"],
+                "consent_given": True,
+                "consent_at": "2026-11-29T00:00:00+00:00",
+                "file_path": "private/path.pdf",
+            }])) as get_request,
+        ):
+            response = self.client.get(
+                "/api/profile-resume",
+                headers={"Authorization": "Bearer seeker-session"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["resume"]["skill_count"], 2)
+        self.assertNotIn("file_path", response.json["resume"])
+        get_request.assert_called_once()
+
+        with (
+            patch.object(app_module, "verify_supabase_job_seeker", return_value=None),
+            patch.object(app_module, "supabase_rest_request", side_effect=[
+                (200, [{"file_path": "11111111-1111-4111-8111-111111111111/profile/resume.pdf"}]),
+                (204, []),
+            ]) as delete_request,
+            patch.object(app_module, "supabase_storage_request", return_value=(204, {})) as storage_request,
+        ):
+            deleted = self.client.delete(
+                "/api/profile-resume",
+                headers={"Authorization": "Bearer seeker-session"},
+            )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertIsNone(deleted.json["resume"])
+        self.assertEqual(delete_request.call_count, 2)
+        storage_request.assert_called_once_with(
+            "DELETE",
+            "11111111-1111-4111-8111-111111111111/profile/resume.pdf",
+            bucket="profile-resumes",
+        )
 
     def test_resume_creation_requires_seeker_role_and_validated_upload(self):
         unauthenticated = self.client.post("/api/resumes")
@@ -1159,7 +1268,7 @@ class CareerLensApiTests(unittest.TestCase):
         ), patch.object(
             app_module,
             "supabase_rest_request",
-            side_effect=[(200, profile), (200, []), (200, jobs), (200, [])],
+            side_effect=[(200, profile), (200, []), (200, []), (200, jobs), (200, [])],
         ) as proxy:
             response = self.client.get(
                 "/api/job-recommendations",
@@ -1172,8 +1281,9 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertTrue(response.json["jobs"][0]["match"]["relevant_evidence"])
         self.assertIn("career_profiles?", proxy.call_args_list[0].args[0])
         self.assertIn("career_projects?", proxy.call_args_list[1].args[0])
-        self.assertIn("status=eq.published", proxy.call_args_list[2].args[0])
-        self.assertIn("user_learning_plans?", proxy.call_args_list[3].args[0])
+        self.assertIn("profile_resume_data?", proxy.call_args_list[2].args[0])
+        self.assertIn("status=eq.published", proxy.call_args_list[3].args[0])
+        self.assertIn("user_learning_plans?", proxy.call_args_list[4].args[0])
         self.assertEqual(
             proxy.call_args_list[0].args[0],
             "career_profiles?select=target_role,headline,about,skills",
@@ -1212,7 +1322,7 @@ class CareerLensApiTests(unittest.TestCase):
         ), patch.object(
             app_module,
             "supabase_rest_request",
-            side_effect=[(200, []), (200, []), (200, []), (200, [])],
+            side_effect=[(200, []), (200, []), (200, []), (200, []), (200, [])],
         ):
             response = self.client.get(
                 "/api/job-recommendations",
@@ -1251,6 +1361,7 @@ class CareerLensApiTests(unittest.TestCase):
             "supabase_rest_request",
             side_effect=[
                 (200, profile),
+                (200, []),
                 (200, []),
                 (200, jobs),
                 (200, learning_records),
@@ -1378,147 +1489,6 @@ class CareerLensApiTests(unittest.TestCase):
         )
         self.assertEqual(proxy.call_args_list[1].kwargs["method"], "DELETE")
 
-    def test_star_story_routes_require_authentication_and_seeker_role(self):
-        story_id = "00000000-0000-0000-0000-000000000001"
-        unauthenticated = [
-            self.client.get("/api/star-stories"),
-            self.client.post("/api/star-stories", json={}),
-            self.client.patch(f"/api/star-stories/{story_id}", json={}),
-            self.client.delete(f"/api/star-stories/{story_id}"),
-        ]
-        self.assertTrue(all(response.status_code == 401 for response in unauthenticated))
-
-        forbidden = ({"error": "Job seekers only."}, 403)
-        with patch.object(
-            app_module, "verify_supabase_job_seeker", return_value=forbidden
-        ), patch.object(app_module, "supabase_rest_request") as proxy:
-            denied = [
-                self.client.get("/api/star-stories", headers={"Authorization": "Bearer test"}),
-                self.client.post("/api/star-stories", headers={"Authorization": "Bearer test"}, json={}),
-                self.client.patch(
-                    f"/api/star-stories/{story_id}",
-                    headers={"Authorization": "Bearer test"},
-                    json={},
-                ),
-                self.client.delete(
-                    f"/api/star-stories/{story_id}",
-                    headers={"Authorization": "Bearer test"},
-                ),
-            ]
-
-        self.assertTrue(all(response.status_code == 403 for response in denied))
-        proxy.assert_not_called()
-
-    def test_star_story_routes_support_empty_create_update_and_delete(self):
-        story_id = "00000000-0000-0000-0000-000000000001"
-        payload = {
-            "title": "Improved a team handoff",
-            "situation": "Requests were delayed between two teams.",
-            "task": "I needed to clarify ownership.",
-            "action": "I introduced a shared checklist and weekly review.",
-            "result": "The teams reported fewer missed handoffs.",
-            "skill_tags": ["Communication", "communication", "Planning"],
-        }
-        saved = {"id": story_id, **payload, "skill_tags": ["Communication", "Planning"]}
-        with patch.object(
-            app_module, "verify_supabase_job_seeker", return_value=None
-        ), patch.object(
-            app_module,
-            "supabase_rest_request",
-            side_effect=[(200, []), (201, [saved]), (200, [saved]), (200, [saved])],
-        ) as proxy:
-            empty = self.client.get(
-                "/api/star-stories", headers={"Authorization": "Bearer test"}
-            )
-            created = self.client.post(
-                "/api/star-stories",
-                headers={"Authorization": "Bearer test"},
-                json=payload,
-            )
-            updated = self.client.patch(
-                f"/api/star-stories/{story_id}",
-                headers={"Authorization": "Bearer test"},
-                json=payload,
-            )
-            deleted = self.client.delete(
-                f"/api/star-stories/{story_id}",
-                headers={"Authorization": "Bearer test"},
-            )
-
-        self.assertEqual(empty.status_code, 200)
-        self.assertEqual(empty.json, [])
-        self.assertEqual(created.status_code, 200)
-        self.assertEqual(updated.status_code, 200)
-        self.assertEqual(deleted.status_code, 200)
-        self.assertEqual(proxy.call_args_list[0].args[0], (
-            "star_stories?select=id,title,situation,task,action,result,skill_tags,"
-            "created_at,updated_at&order=updated_at.desc"
-        ))
-        self.assertEqual(
-            proxy.call_args_list[1].kwargs["payload"]["skill_tags"],
-            ["Communication", "Planning"],
-        )
-        self.assertNotIn("user_id", proxy.call_args_list[1].kwargs["payload"])
-        self.assertEqual(proxy.call_args_list[2].kwargs["method"], "PATCH")
-        self.assertEqual(proxy.call_args_list[3].kwargs["method"], "DELETE")
-
-    def test_star_story_routes_reject_invalid_content_and_report_missing_rows(self):
-        story_id = "00000000-0000-0000-0000-000000000001"
-        valid = {
-            "title": "Improved a team handoff",
-            "situation": "Requests were delayed between two teams.",
-            "task": "I needed to clarify ownership.",
-            "action": "I introduced a shared checklist and weekly review.",
-            "result": "The teams reported fewer missed handoffs.",
-            "skill_tags": ["Communication"],
-        }
-        invalid_payloads = [
-            {**valid, "skill_tags": ["tag"] * 13},
-            {**valid, "skill_tags": ["x" * 51]},
-            {**valid, "situation": " "},
-            {**valid, "action": "a" * 1601},
-            {**valid, "user_id": "untrusted"},
-            {
-                **valid,
-                "title": "t" * 120,
-                "situation": "s" * 1200,
-                "task": "t" * 1200,
-                "action": "a" * 1600,
-                "result": "r" * 1200,
-            },
-        ]
-        with patch.object(
-            app_module, "verify_supabase_job_seeker", return_value=None
-        ), patch.object(app_module, "supabase_rest_request") as proxy:
-            responses = [
-                self.client.post(
-                    "/api/star-stories",
-                    headers={"Authorization": "Bearer test"},
-                    json=payload,
-                )
-                for payload in invalid_payloads
-            ]
-            proxy.return_value = (200, [])
-            missing_update = self.client.patch(
-                f"/api/star-stories/{story_id}",
-                headers={"Authorization": "Bearer test"},
-                json=valid,
-            )
-            missing_delete = self.client.delete(
-                f"/api/star-stories/{story_id}",
-                headers={"Authorization": "Bearer test"},
-            )
-            invalid_id = self.client.delete(
-                "/api/star-stories/not-a-uuid",
-                headers={"Authorization": "Bearer test"},
-            )
-
-        self.assertTrue(all(response.status_code == 400 for response in responses))
-        self.assertEqual(missing_update.status_code, 404)
-        self.assertEqual(missing_delete.status_code, 404)
-        self.assertEqual(invalid_id.status_code, 400)
-        self.assertEqual(proxy.call_count, 2)
-
     def test_portfolio_project_api_requires_job_seeker_and_reports_missing_migration(self):
         role_error = ({"error": "Job seekers only."}, 403)
         with patch.object(
@@ -1552,6 +1522,7 @@ class CareerLensApiTests(unittest.TestCase):
             app_module,
             "supabase_rest_request",
             side_effect=[
+                (200, []),
                 (200, []),
                 (200, []),
                 (200, []),
@@ -1650,6 +1621,7 @@ class CareerLensApiTests(unittest.TestCase):
                     (200, [job]),
                     (200, [profile]),
                     (200, []),
+                    (200, []),
                 ],
             ) as proxy,
             patch.object(
@@ -1671,7 +1643,7 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertIn("does not verify proficiency", response.json["note"])
         self.assertEqual(
             [call.kwargs.get("method", "GET") for call in proxy.call_args_list],
-            ["GET", "GET", "GET"],
+            ["GET", "GET", "GET", "GET"],
         )
 
     def test_job_match_what_if_hides_unpublished_or_inaccessible_jobs(self):
@@ -1710,6 +1682,7 @@ class CareerLensApiTests(unittest.TestCase):
                 side_effect=[
                     (200, [job]),
                     (200, [{"skills": [], "headline": "", "about": ""}]),
+                    (200, []),
                     (200, []),
                 ],
             ),

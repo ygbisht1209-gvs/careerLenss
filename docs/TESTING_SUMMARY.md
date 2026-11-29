@@ -1,13 +1,13 @@
 # CareerLens Testing Summary
 
-**Execution date:** 2026-11-24
-**Environment:** Windows, Python 3.12.2, Node.js v23.11.0
+**Execution date:** 2026-11-29
+**Environment:** Python 3.14.4, Node.js, Linux workspace
 
 ## Automated checks
 
 | Command | Result |
 |---|---|
-| `python -m unittest discover -s tests -v` | 148 tests passed, including résumé-version upload validation, ten-version limit, authenticated storage forwarding, owner-scoped management, deletion detachment, and aggregate insight threshold/math contracts |
+| `python -m unittest discover -s tests -v` | 151 tests passed, including Smart Profile upload/consent/role/privacy/delete contracts, résumé evidence scoring, résumé-version upload validation, ten-version limit, authenticated storage forwarding, owner-scoped management, deletion detachment, and aggregate insight threshold/math contracts |
 | `node --test tests/test_dashboard_ui.cjs tests/test_learning_ui.cjs` | 10 tests passed |
 | `node --check backend/static/script.js` | Passed |
 | `node --check backend/static/dashboard-ui.js` | Passed |
@@ -35,10 +35,6 @@ authenticated and limited to applications visible through RLS. Interview-slot
 tests inspect seeker/provider ownership policies, conflict locking and overlap
 checks, route role validation, empty lists, booking, cancellation, and safe
 conflict responses. These migration contract checks do not execute SQL.
-STAR story tests cover seeker-only CRUD, text and tag bounds, empty results,
-missing rows, owner omission from writes, and RLS policy source conditions.
-Interview Prep adds saved stories only to browser-side answer notes; this
-workflow does not submit them to Gemini.
 Response transparency tests cover seeker/provider authorization, the five-
 application threshold, zero applications, mocked odd/even median results,
 rejection-stage SQL inclusion, provider ownership, and aggregate-only route
@@ -51,13 +47,22 @@ unshared-note redaction. Source-contract checks verify that the Phase 27
 security-definer read returns only rejection details and related listing text,
 without applicant identities or reviewer notes; the migration was not executed
 against PostgreSQL.
+Smart Profile tests cover the rerunnable owner-only migration contract, PDF
+signature/type/size validation, required consent, provider role denial,
+metadata-only responses, deletion of both the owner row and private file, and
+résumé evidence scoring. The résumé migration is inspected but not executed.
+Résumé-only keyword evidence remains `Needs assessment`; contextual résumé
+evidence can be `Demonstrated`. Providers are not granted Smart Profile
+résumé access by the migration policies. The optional well-aligned-job alert
+workflow was intentionally not implemented or tested in this phase.
+
 Synthetic recommendation examples are authored fixtures, not an independent
 or representative accuracy evaluation.
 
 ## Security and integration boundaries
 
 The SQL tests assert policy source conditions for user-owned profiles,
-applications, projects, learning plans, bookmarks, STAR stories, notifications,
+applications, projects, learning plans, bookmarks, notifications,
 status history, and application materials, and confirm applicant-facing routes
 do not expose provider review notes. They inspect SQL text only: they do not
 execute SQL or prove that a deployed Supabase project has the expected grants,
@@ -77,6 +82,6 @@ Use an isolated, non-production Supabase project and synthetic records. Follow
 the [manual demonstration QA checklist](../README.md#manual-demonstration-qa-checklist)
 for both job-seeker and provider accounts. In particular, test two accounts of
 each type against profile, project, learning-plan, bookmark, application,
-STAR story, listing, reviewer-note, and résumé visibility. Live cross-account
+listing, reviewer-note, and résumé visibility. Live cross-account
 RLS and Storage behavior remains unverified until those checks are run against
 the configured Supabase project.

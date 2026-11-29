@@ -5070,6 +5070,42 @@ transition-duration: 0.18s;
     gap: 18px;
 }
 
+.profile-resume-summary {
+    margin-top: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: var(--panel);
+}
+
+.skill-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.75rem 0 1rem;
+}
+
+.skill-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.55rem;
+    border-radius: 999px;
+    background: var(--panel-hover);
+    color: var(--text);
+    font-size: 0.85rem;
+}
+
+.skill-chip-remove {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+}
+
 .dashboard-panels {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5119,8 +5155,7 @@ transition-duration: 0.18s;
 
 .dashboard-recommendation-card,
 .portfolio-project-card,
-.dashboard-project-card,
-.star-story-card {
+.dashboard-project-card {
     display: grid;
     gap: 8px;
     padding: 16px;
@@ -5131,8 +5166,7 @@ transition-duration: 0.18s;
 
 .dashboard-recommendation-card h4,
 .portfolio-project-card h4,
-.dashboard-project-card h4,
-.star-story-card h4 {
+.dashboard-project-card h4 {
     color: var(--text);
     font: 600 16px 'Space Grotesk', sans-serif;
 }

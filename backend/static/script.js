@@ -33,6 +33,7 @@ let currentUser = null;
 let authMode = "sign-in";
 let currentApplications = [];
 let currentCareerProfile = {};
+let currentProfileResume = null;
 let careerProjects = [];
 let portfolioAvailable = true;
 let editingProjectId = null;
@@ -71,9 +72,6 @@ let latestSkillGapResult = null;
 let latestLearningRecommendations = null;
 let learningRecommendationError = "";
 let savedJobIds = new Set();
-let currentStarStories = [];
-let starStoriesAvailable = false;
-let editingStarStoryId = null;
 let liveUpdateTimer = null;
 let liveUpdateInFlight = false;
 
@@ -270,6 +268,7 @@ function clearWorkspaceData() {
     stopLiveUpdates();
     currentApplications = [];
     currentCareerProfile = {};
+    currentProfileResume = null;
     careerProjects = [];
     portfolioAvailable = true;
     editingProjectId = null;
@@ -303,12 +302,6 @@ function clearWorkspaceData() {
     setMessage(document.getElementById("resume-manager-message"), "");
     document.getElementById("resume-limit-note").hidden = true;
     document.getElementById("resume-manager-form").reset();
-    currentStarStories = [];
-    starStoriesAvailable = false;
-    editingStarStoryId = null;
-    resetStarStoryEditor();
-    document.getElementById("star-story-list").replaceChildren();
-    setMessage(document.getElementById("star-story-message"), "");
     applicationAnalytics = null;
     applicationAnalyticsLoading = false;
     applicationAnalyticsError = "";
@@ -443,11 +436,11 @@ async function openWorkspace(user) {
             await Promise.all([
                 loadApplications(),
                 loadProfile(),
+                loadProfileResume(),
                 loadSeekerApplications(),
                 loadJobBoard(),
                 loadLearningWorkspace(),
                 loadPortfolioProjects(),
-                loadStarStories(),
                 loadNotifications(),
                 loadResumeManagement(),
             ]);
@@ -896,6 +889,9 @@ async function loadJobBoard(showLoading = true) {
         const guidance = document.getElementById("job-profile-guidance");
         const missing = jobProfileSummary.missing_fields || [];
         const messages = [];
+        if (jobProfileSummary.has_evidence === false) {
+            messages.push("Complete Smart Profile in My Profile by adding your details or a private résumé to see alignment scores for published jobs.");
+        }
         if (recruiterProfilesResult.error) {
             messages.push(
                 `Recruiter details are unavailable: ${supabaseErrorMessage(recruiterProfilesResult.error)}`
@@ -1531,11 +1527,11 @@ function createJobCard(job, { provider = false, application = null, match = null
     status.className = `job-status status-${statusLabel.toLowerCase().replaceAll(" ", "-")}`;
     status.textContent = statusLabel;
     heading.appendChild(status);
-    if (!provider && matchDetails) {
+    if (!provider) {
         const score = document.createElement("span");
         score.className = "job-match-score";
-        score.textContent = matchDetails.score === null
-            ? "Profile match unavailable"
+        score.textContent = !matchDetails || matchDetails.score === null
+            ? (jobProfileSummary?.has_evidence === false ? "Complete Smart Profile" : "Profile match unavailable")
             : `${matchDetails.score}/100 alignment`;
         heading.appendChild(score);
     }
@@ -1932,6 +1928,19 @@ function renderProviderApplicants() {
         return String(second.created_at || "").localeCompare(String(first.created_at || ""));
     });
     list.replaceChildren();
+    if (jobProfileSummary?.has_evidence === false) {
+        const empty = createEmptyState(
+            "Complete Smart Profile to see alignment",
+            "Add your target role, skills, experience, or a private résumé in My Profile, then return here to compare published jobs."
+        );
+        const link = document.createElement("a");
+        link.className = "secondary-button";
+        link.href = "#my-profile";
+        link.textContent = "Open Smart Profile";
+        empty.appendChild(link);
+        list.appendChild(empty);
+        return;
+    }
     if (!filtered.length) {
         list.appendChild(createEmptyState("No applicants to show", "Applications appear here when someone applies to one of your published jobs."));
         return;
@@ -2348,6 +2357,8 @@ function renderJobBoard() {
     const filtered = currentJobListings.filter((job) => {
         const score = jobMatches.get(job.id)?.score;
         let matchesLevel = true;
+        if (matchLevel === "minimum-75") matchesLevel = typeof score === "number" && score >= 75;
+        if (matchLevel === "minimum-60") matchesLevel = typeof score === "number" && score >= 60;
         if (matchLevel === "strong") matchesLevel = typeof score === "number" && score >= 75;
         if (matchLevel === "moderate") matchesLevel = typeof score === "number" && score >= 40 && score < 75;
         if (matchLevel === "limited") matchesLevel = typeof score === "number" && score < 40;
@@ -3635,6 +3646,149 @@ async function saveMyProfile(event) {
     await loadJobBoard();
 }
 
+function renderProfileResume() {
+    const summary = document.getElementById("profile-resume-summary");
+    const form = document.getElementById("profile-resume-form");
+    if (!summary || !form) return;
+    summary.hidden = !currentProfileResume;
+    document.getElementById("profile-resume-submit").textContent = currentProfileResume
+        ? "Replace résumé"
+        : "Upload résumé";
+    if (!currentProfileResume) return;
+    document.getElementById("profile-resume-updated").textContent = currentProfileResume.uploaded_at
+        ? new Date(currentProfileResume.uploaded_at).toLocaleString()
+        : "Unknown";
+    const skills = Array.isArray(currentProfileResume.extracted_skills)
+        ? currentProfileResume.extracted_skills
+        : [];
+    document.getElementById("profile-resume-skill-count").textContent = String(skills.length);
+    document.getElementById("profile-resume-skill-editor").value = skills.join(", ");
+    const list = document.getElementById("profile-resume-skills");
+    list.replaceChildren();
+    if (!skills.length) {
+        const empty = document.createElement("span");
+        empty.className = "muted-text";
+        empty.textContent = "No recognized skills found.";
+        list.appendChild(empty);
+        return;
+    }
+    skills.forEach((skill) => {
+        const chip = document.createElement("span");
+        chip.className = "skill-chip";
+        chip.textContent = skill;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "skill-chip-remove";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", `Remove ${skill} from extracted résumé skills`);
+        remove.addEventListener("click", () => removeProfileResumeSkill(skill));
+        chip.appendChild(remove);
+        list.appendChild(chip);
+    });
+}
+
+async function loadProfileResume() {
+    try {
+        const result = await careerApi("/api/profile-resume");
+        currentProfileResume = result.resume || null;
+        renderProfileResume();
+    } catch (error) {
+        currentProfileResume = null;
+        renderProfileResume();
+        setMessage(
+            document.getElementById("profile-resume-message"),
+            error.message || "Could not load your Smart Profile résumé.",
+            "error"
+        );
+    }
+}
+
+async function saveProfileResume(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = document.getElementById("profile-resume-submit");
+    const file = document.getElementById("profile-resume-file").files[0];
+    if (!file) {
+        setMessage(document.getElementById("profile-resume-message"), "Choose a PDF résumé.", "error");
+        return;
+    }
+    if (file.size > maxResumeBytes || !file.name.toLowerCase().endsWith(".pdf")) {
+        setMessage(document.getElementById("profile-resume-message"), "Choose a PDF résumé no larger than 5 MB.", "error");
+        return;
+    }
+    button.disabled = true;
+    setMessage(document.getElementById("profile-resume-message"), "Processing and saving your private résumé...");
+    try {
+        const body = new FormData();
+        body.append("resume", file, file.name);
+        body.append("consent", document.getElementById("profile-resume-consent").checked ? "true" : "false");
+        const result = await careerApi("/api/profile-resume", { method: "POST", body });
+        currentProfileResume = result.resume || null;
+        form.reset();
+        renderProfileResume();
+        setMessage(document.getElementById("profile-resume-message"), "Your Smart Profile résumé has been saved privately.", "success");
+        await loadJobBoard();
+    } catch (error) {
+        setMessage(document.getElementById("profile-resume-message"), error.message || "Could not save your Smart Profile résumé.", "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function removeProfileResumeSkill(skill) {
+    if (!currentProfileResume) return;
+    const skills = currentProfileResume.extracted_skills.filter((item) => item !== skill);
+    try {
+        const result = await careerApi("/api/profile-resume", {
+            method: "PATCH",
+            body: JSON.stringify({ extracted_skills: skills })
+        });
+        currentProfileResume = result.resume || currentProfileResume;
+        renderProfileResume();
+        setMessage(document.getElementById("profile-resume-message"), `${skill} was removed from Smart Profile.`, "success");
+        await loadJobBoard();
+    } catch (error) {
+        setMessage(document.getElementById("profile-resume-message"), error.message || "Could not update extracted skills.", "error");
+    }
+}
+
+async function saveProfileResumeSkills() {
+    if (!currentProfileResume) return;
+    const skills = document.getElementById("profile-resume-skill-editor").value
+        .split(/[,;\n]/)
+        .map((skill) => skill.trim())
+        .filter(Boolean);
+    try {
+        const result = await careerApi("/api/profile-resume", {
+            method: "PATCH",
+            body: JSON.stringify({ extracted_skills: skills })
+        });
+        currentProfileResume = result.resume || currentProfileResume;
+        renderProfileResume();
+        setMessage(document.getElementById("profile-resume-message"), "Smart Profile skills updated.", "success");
+        await loadJobBoard();
+    } catch (error) {
+        setMessage(document.getElementById("profile-resume-message"), error.message || "Could not update extracted skills.", "error");
+    }
+}
+
+async function deleteProfileResume() {
+    if (!window.confirm("Delete your private Smart Profile résumé and extracted data?")) return;
+    const button = document.getElementById("profile-resume-delete");
+    button.disabled = true;
+    try {
+        await careerApi("/api/profile-resume", { method: "DELETE" });
+        currentProfileResume = null;
+        renderProfileResume();
+        setMessage(document.getElementById("profile-resume-message"), "Your Smart Profile résumé and extracted data were deleted.", "success");
+        await loadJobBoard();
+    } catch (error) {
+        setMessage(document.getElementById("profile-resume-message"), error.message || "Could not delete your Smart Profile résumé.", "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
 function resetPortfolioEditor() {
     editingProjectId = null;
     document.getElementById("portfolio-form").reset();
@@ -3815,175 +3969,6 @@ async function deletePortfolioProject(project, button) {
         setMessage(
             document.getElementById("portfolio-message"),
             error.message || "Could not delete this project.",
-            "error"
-        );
-    } finally {
-        button.disabled = false;
-    }
-}
-
-function resetStarStoryEditor() {
-    editingStarStoryId = null;
-    document.getElementById("star-story-form").reset();
-    document.getElementById("star-story-form-heading").textContent = "Add a story";
-    document.getElementById("save-star-story").textContent = "Save story";
-    document.getElementById("cancel-star-story-edit").hidden = true;
-}
-
-async function loadStarStories() {
-    const userId = currentUser?.id;
-    if (!userId || currentAccountType !== "job_seeker") return false;
-    setMessage(document.getElementById("star-story-message"), "Loading your private stories...");
-    try {
-        const stories = await careerApi("/api/star-stories");
-        if (currentUser?.id !== userId) return false;
-        if (!Array.isArray(stories)) {
-            throw new Error("The STAR story bank returned an unexpected response.");
-        }
-        currentStarStories = stories;
-        starStoriesAvailable = true;
-        renderStarStories();
-        setMessage(document.getElementById("star-story-message"), "");
-        return true;
-    } catch (error) {
-        if (currentUser?.id !== userId) return false;
-        currentStarStories = [];
-        starStoriesAvailable = false;
-        renderStarStories();
-        setMessage(
-            document.getElementById("star-story-message"),
-            error.message || "Could not load your private stories.",
-            "error"
-        );
-        return false;
-    }
-}
-
-function renderStarStories() {
-    const list = document.getElementById("star-story-list");
-    if (!list) return;
-    list.replaceChildren();
-    if (!starStoriesAvailable || !currentStarStories.length) {
-        const empty = document.createElement("div");
-        empty.className = "empty-state";
-        const text = document.createElement("strong");
-        text.textContent = !starStoriesAvailable
-            ? "Your STAR stories are unavailable until the story bank is set up."
-            : "No saved STAR stories yet. Add one above to keep a practice example ready.";
-        empty.appendChild(text);
-        list.appendChild(empty);
-        return;
-    }
-
-    currentStarStories.forEach((story) => {
-        const card = document.createElement("article");
-        card.className = "portfolio-project-card star-story-card";
-        const title = document.createElement("h4");
-        title.textContent = story.title;
-        card.appendChild(title);
-        if (Array.isArray(story.skill_tags) && story.skill_tags.length) {
-            const tags = document.createElement("p");
-            tags.className = "learning-resource-meta";
-            tags.textContent = `Self-reported skill tags: ${story.skill_tags.join(", ")}`;
-            card.appendChild(tags);
-        }
-        for (const [label, field] of [
-            ["Situation", "situation"],
-            ["Task", "task"],
-            ["Action", "action"],
-            ["Result", "result"]
-        ]) {
-            const detail = document.createElement("p");
-            const strong = document.createElement("strong");
-            strong.textContent = `${label}: `;
-            detail.append(strong, document.createTextNode(story[field]));
-            card.appendChild(detail);
-        }
-        const controls = document.createElement("div");
-        controls.className = "portfolio-project-controls";
-        const editButton = document.createElement("button");
-        editButton.type = "button";
-        editButton.className = "secondary-button";
-        editButton.textContent = "Edit";
-        editButton.addEventListener("click", () => editStarStory(story));
-        const deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.className = "secondary-button";
-        deleteButton.textContent = "Delete";
-        deleteButton.addEventListener("click", () => deleteStarStory(story, deleteButton));
-        controls.append(editButton, deleteButton);
-        card.appendChild(controls);
-        list.appendChild(card);
-    });
-}
-
-function editStarStory(story) {
-    editingStarStoryId = story.id;
-    document.getElementById("star-story-title").value = story.title || "";
-    document.getElementById("star-story-skill-tags").value =
-        Array.isArray(story.skill_tags) ? story.skill_tags.join(", ") : "";
-    for (const field of ["situation", "task", "action", "result"]) {
-        document.getElementById(`star-story-${field}`).value = story[field] || "";
-    }
-    document.getElementById("star-story-form-heading").textContent = "Edit story";
-    document.getElementById("save-star-story").textContent = "Save changes";
-    document.getElementById("cancel-star-story-edit").hidden = false;
-    document.getElementById("star-story-title").focus();
-}
-
-async function saveStarStory(event) {
-    event.preventDefault();
-    const button = document.getElementById("save-star-story");
-    button.disabled = true;
-    const payload = {
-        title: document.getElementById("star-story-title").value.trim(),
-        situation: document.getElementById("star-story-situation").value.trim(),
-        task: document.getElementById("star-story-task").value.trim(),
-        action: document.getElementById("star-story-action").value.trim(),
-        result: document.getElementById("star-story-result").value.trim(),
-        skill_tags: document.getElementById("star-story-skill-tags").value
-            .split(/[,;\n]/).map((tag) => tag.trim()).filter(Boolean)
-    };
-    const wasEditing = Boolean(editingStarStoryId);
-    try {
-        const path = editingStarStoryId
-            ? `/api/star-stories/${encodeURIComponent(editingStarStoryId)}`
-            : "/api/star-stories";
-        await careerApi(path, {
-            method: editingStarStoryId ? "PATCH" : "POST",
-            body: JSON.stringify(payload)
-        });
-        resetStarStoryEditor();
-        if (await loadStarStories()) {
-            setMessage(
-                document.getElementById("star-story-message"),
-                wasEditing ? "Your STAR story has been updated." : "Your STAR story has been saved.",
-                "success"
-            );
-        }
-    } catch (error) {
-        setMessage(
-            document.getElementById("star-story-message"),
-            error.message || "Could not save this STAR story.",
-            "error"
-        );
-    } finally {
-        button.disabled = false;
-    }
-}
-
-async function deleteStarStory(story, button) {
-    if (!window.confirm(`Delete "${story.title}" from your private STAR story bank?`)) return;
-    button.disabled = true;
-    try {
-        await careerApi(`/api/star-stories/${encodeURIComponent(story.id)}`, { method: "DELETE" });
-        if (await loadStarStories()) {
-            setMessage(document.getElementById("star-story-message"), "STAR story deleted.", "success");
-        }
-    } catch (error) {
-        setMessage(
-            document.getElementById("star-story-message"),
-            error.message || "Could not delete this STAR story.",
             "error"
         );
     } finally {
@@ -4964,72 +4949,6 @@ function renderInterviewPack(pack) {
         answer.maxLength = 2000;
         answer.placeholder = "Plan your answer: context, your specific actions, and the result...";
 
-        const storyReference = document.createElement("div");
-        storyReference.className = "practice-story-reference";
-        if (starStoriesAvailable && currentStarStories.length) {
-            const storyLabel = document.createElement("label");
-            storyLabel.htmlFor = `practice-story-${index}`;
-            storyLabel.textContent = "Add a saved STAR story to these answer notes";
-            const storySelect = document.createElement("select");
-            storySelect.id = `practice-story-${index}`;
-            const placeholder = document.createElement("option");
-            placeholder.value = "";
-            placeholder.textContent = "Choose a saved story";
-            storySelect.appendChild(placeholder);
-            currentStarStories.forEach((story) => {
-                const option = document.createElement("option");
-                option.value = story.id;
-                option.textContent = story.title;
-                storySelect.appendChild(option);
-            });
-            const addStory = document.createElement("button");
-            addStory.type = "button";
-            addStory.className = "secondary-button";
-            addStory.textContent = "Add to answer notes";
-            addStory.disabled = true;
-            storySelect.addEventListener("change", () => {
-                addStory.disabled = !storySelect.value;
-            });
-            addStory.addEventListener("click", () => {
-                const story = currentStarStories.find((item) => item.id === storySelect.value);
-                if (!story) return;
-                const storyNotes = [
-                    `STAR story: ${story.title}`,
-                    `Situation: ${story.situation}`,
-                    `Task: ${story.task}`,
-                    `Action: ${story.action}`,
-                    `Result: ${story.result}`
-                ].join("\n");
-                const combinedNotes = answer.value
-                    ? `${answer.value}\n\n${storyNotes}`
-                    : storyNotes;
-                if (combinedNotes.length > answer.maxLength) {
-                    setMessage(
-                        document.getElementById("interview-prep-message"),
-                        "These notes would exceed the 2,000-character answer limit. Shorten your notes and try again.",
-                        "error"
-                    );
-                    return;
-                }
-                answer.value = combinedNotes;
-                setMessage(
-                    document.getElementById("interview-prep-message"),
-                    "Saved story added to these browser-only answer notes; it was not sent to Gemini.",
-                    "success"
-                );
-            });
-            storyReference.append(storyLabel, storySelect, addStory);
-        } else {
-            const note = document.createElement("p");
-            note.className = "muted-text";
-            note.textContent = "No saved STAR stories are available to add. ";
-            const link = document.createElement("a");
-            link.href = "#star-story-bank";
-            link.textContent = "Open STAR Story Bank";
-            note.appendChild(link);
-            storyReference.appendChild(note);
-        }
-
         const practiceLabel = document.createElement("label");
         practiceLabel.className = "practice-question-toggle";
         const checkbox = document.createElement("input");
@@ -5037,7 +4956,7 @@ function renderInterviewPack(pack) {
         checkbox.className = "practice-question-check";
         checkbox.addEventListener("change", updatePracticeProgress);
         practiceLabel.append(checkbox, document.createTextNode(" Practiced"));
-        card.append(heading, question, followUp, answerLabel, answer, storyReference, practiceLabel);
+        card.append(heading, question, followUp, answerLabel, answer, practiceLabel);
         questionList.appendChild(card);
     });
 
@@ -5240,11 +5159,12 @@ document.getElementById("application-sort").addEventListener("change", renderApp
 document.getElementById("export-applications").addEventListener("click", exportApplications);
 applicationForm.addEventListener("submit", saveApplication);
 document.getElementById("my-profile-form").addEventListener("submit", saveMyProfile);
+document.getElementById("profile-resume-form")?.addEventListener("submit", saveProfileResume);
+document.getElementById("profile-resume-delete")?.addEventListener("click", deleteProfileResume);
+document.getElementById("profile-resume-skill-save")?.addEventListener("click", saveProfileResumeSkills);
 document.getElementById("employer-profile-form").addEventListener("submit", saveEmployerProfile);
 document.getElementById("portfolio-form").addEventListener("submit", savePortfolioProject);
 document.getElementById("project-cancel-edit").addEventListener("click", resetPortfolioEditor);
-document.getElementById("star-story-form").addEventListener("submit", saveStarStory);
-document.getElementById("cancel-star-story-edit").addEventListener("click", resetStarStoryEditor);
 document.getElementById("skill-form").addEventListener("submit", renderSkillAnalysis);
 document.getElementById("skill-job-listing")?.addEventListener("change", fillSkillAnalysisFromJob);
 document.getElementById("application-material-job")?.addEventListener("change", (event) => loadApplicationMaterials(event.target.value));

@@ -22,7 +22,12 @@ from werkzeug.exceptions import BadRequest, HTTPException, InternalServerError
 from backend.interview_prep import build_interview_prep
 from backend.job_matching import build_job_recommendations, build_job_what_if
 from backend.learning import recommend_learning_resources
-from backend.skill_gap import analyze_skill_gaps, normalize_skill_name
+from backend.skill_gap import (
+    SKILLS,
+    _skill_matches,
+    analyze_skill_gaps,
+    normalize_skill_name,
+)
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
 
@@ -34,6 +39,7 @@ MAX_SKILL_INPUT_LENGTH = 12000
 MAX_APPLICATION_MATERIALS_INPUT_LENGTH = 16000
 MAX_RESUME_VERSIONS = 10
 MAX_RESUME_LABEL_LENGTH = 100
+MAX_PROFILE_RESUME_SUMMARY_LENGTH = 4000
 GEMINI_REQUESTS_PER_MINUTE = 5
 GEMINI_RATE_LIMIT_WINDOW_SECONDS = 60
 LEARNING_STATUSES = {"not_started", "in_progress", "completed"}
@@ -640,72 +646,6 @@ def portfolio_proxy_response(status, payload):
     }), 502
 
 
-STAR_STORY_FIELDS = {"title", "situation", "task", "action", "result", "skill_tags"}
-STAR_STORY_TEXT_LIMITS = {
-    "title": (1, 120, "Story title"),
-    "situation": (1, 1200, "Situation"),
-    "task": (1, 1200, "Task"),
-    "action": (1, 1600, "Action"),
-    "result": (1, 1200, "Result"),
-}
-STAR_STORY_TOTAL_TEXT_LIMIT = 1700
-STAR_STORY_MAX_SKILL_TAGS = 12
-
-
-def validate_star_story_payload(payload):
-    if not isinstance(payload, dict) or set(payload) != STAR_STORY_FIELDS:
-        raise ValueError("Provide all STAR story fields.")
-
-    values = {}
-    for field, (minimum, maximum, label) in STAR_STORY_TEXT_LIMITS.items():
-        value = payload[field]
-        if not isinstance(value, str):
-            raise ValueError(f"{label} must be text.")
-        value = value.strip()
-        if not minimum <= len(value) <= maximum:
-            raise ValueError(f"{label} must be between {minimum} and {maximum} characters.")
-        values[field] = value
-    if sum(len(values[field]) for field in STAR_STORY_TEXT_LIMITS) > STAR_STORY_TOTAL_TEXT_LIMIT:
-        raise ValueError(
-            "Keep the complete STAR story to 1,700 characters or fewer so it fits in interview notes."
-        )
-
-    skill_tags = payload["skill_tags"]
-    if not isinstance(skill_tags, list) or len(skill_tags) > STAR_STORY_MAX_SKILL_TAGS:
-        raise ValueError("Enter no more than 12 skill tags.")
-    normalized_tags = []
-    seen_tags = set()
-    for skill in skill_tags:
-        if not isinstance(skill, str) or not 1 <= len(skill.strip()) <= 50:
-            raise ValueError("Each skill tag must be 1 to 50 characters.")
-        skill = skill.strip()
-        key = skill.casefold()
-        if key not in seen_tags:
-            seen_tags.add(key)
-            normalized_tags.append(skill)
-    values["skill_tags"] = normalized_tags
-    return values
-
-
-def star_story_proxy_response(status, payload, empty_message="That STAR story was not found."):
-    if 200 <= status < 300:
-        return jsonify(payload if payload is not None else [])
-    code = payload.get("code") if isinstance(payload, dict) else None
-    if isinstance(code, str) and code in {"42P01", "PGRST200", "PGRST204", "PGRST205"}:
-        return jsonify({
-            "error": (
-                "The STAR story bank is not set up yet. Ask the project administrator "
-                "to run backend/migrations/phase25_star_story_bank.sql in the Supabase SQL Editor."
-            )
-        }), 503
-    if status in (400, 404):
-        return jsonify({"error": empty_message}), status
-    if status in (401, 403):
-        return jsonify({"error": "Your session cannot access these STAR stories."}), status
-    app.logger.warning("Supabase STAR story request failed with HTTP %s", status)
-    return jsonify({"error": "The STAR story bank is temporarily unavailable. Please try again."}), 502
-
-
 def validate_learning_payload(payload, allow_resource_id=False):
     if not isinstance(payload, dict):
         raise ValueError("Send learning-plan details as a JSON object.")
@@ -817,7 +757,9 @@ def resume_proxy_error(status, payload):
     return jsonify({"error": "Résumé version data is temporarily unavailable."}), 502
 
 
-def supabase_storage_request(method, object_path, file_bytes=None):
+def supabase_storage_request(
+    method, object_path, file_bytes=None, bucket="application-resumes", upsert=False
+):
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         return 503, {"code": "SERVICE_UNAVAILABLE"}
     headers = {
@@ -829,10 +771,10 @@ def supabase_storage_request(method, object_path, file_bytes=None):
     if file_bytes is not None:
         data = file_bytes
         headers["Content-Type"] = "application/pdf"
-        headers["x-upsert"] = "false"
+        headers["x-upsert"] = "true" if upsert else "false"
     encoded_path = quote(object_path, safe="/")
     storage_request = Request(
-        f"{SUPABASE_URL}/storage/v1/object/application-resumes/{encoded_path}",
+        f"{SUPABASE_URL}/storage/v1/object/{bucket}/{encoded_path}",
         data=data,
         headers=headers,
         method=method,
@@ -993,6 +935,204 @@ def skill_gap():
             "has been installed."
         )
     return jsonify(result)
+
+
+def profile_resume_error(status, payload):
+    code = payload.get("code") if isinstance(payload, dict) else None
+    if code in {"42P01", "PGRST202", "PGRST204", "PGRST205"}:
+        return jsonify({
+            "error": (
+                "Smart Profile résumé storage is not set up yet. Run "
+                "backend/migrations/phase14_smart_profile.sql in Supabase."
+            )
+        }), 503
+    if status in (401, 403):
+        return jsonify({"error": "Your session cannot access this Smart Profile résumé."}), status
+    app.logger.warning("Supabase Smart Profile résumé request failed with HTTP %s", status)
+    return jsonify({"error": "Smart Profile résumé data is temporarily unavailable."}), 502
+
+
+def extract_profile_resume_skills(resume_text):
+    return sorted({
+        skill.name
+        for skill in SKILLS
+        if _skill_matches(resume_text, skill)
+    }, key=str.casefold)
+
+
+def profile_resume_summary(resume_text):
+    summary = re.sub(r"\s+", " ", resume_text).strip()
+    return summary[:MAX_PROFILE_RESUME_SUMMARY_LENGTH]
+
+
+def profile_resume_metadata(record):
+    skills = record.get("extracted_skills", [])
+    if not isinstance(skills, list):
+        skills = []
+    skills = [skill for skill in skills if isinstance(skill, str)]
+    return {
+        "uploaded_at": record.get("uploaded_at"),
+        "skill_count": len(skills),
+        "extracted_skills": skills,
+        "consent_given": record.get("consent_given") is True,
+        "consent_at": record.get("consent_at"),
+    }
+
+
+@app.route("/api/profile-resume", methods=["GET"])
+def get_profile_resume():
+    error_response = verify_supabase_job_seeker()
+    if error_response:
+        return error_response
+    status, records = supabase_rest_request(
+        "profile_resume_data?select=uploaded_at,extracted_skills,consent_given,consent_at&limit=1"
+    )
+    if not 200 <= status < 300:
+        return profile_resume_error(status, records)
+    if not isinstance(records, list):
+        app.logger.warning("Supabase returned an invalid Smart Profile résumé response.")
+        return jsonify({"error": "The Smart Profile résumé response was invalid."}), 502
+    response = jsonify({
+        "resume": profile_resume_metadata(records[0]) if records else None
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/profile-resume", methods=["POST"])
+def save_profile_resume():
+    user, error_response = verify_supabase_job_seeker_identity()
+    if error_response:
+        return error_response
+    if request.form.get("consent") != "true":
+        return jsonify({
+            "error": "Confirm that you agree to store this résumé privately in Smart Profile."
+        }), 400
+    resume_file = request.files.get("resume")
+    if resume_file is None:
+        return jsonify({"error": "Choose a PDF résumé to upload."}), 400
+    try:
+        pdf_bytes = read_pdf_upload(resume_file)
+        resume_text = extract_resume_text(pdf_bytes)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except ResumePdfError as error:
+        message = {
+            "encrypted": "Encrypted PDF résumés are not supported.",
+            "empty": "The PDF did not contain readable résumé text.",
+            "unreadable": "The PDF could not be read. Try exporting it again as a text-based PDF.",
+        }.get(error.reason, "The PDF could not be read.")
+        return jsonify({"error": message}), 400
+
+    try:
+        user_id = str(uuid.UUID(user["id"]))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return jsonify({"error": "Could not verify the authenticated user."}), 502
+    status, existing = supabase_rest_request(
+        "profile_resume_data?select=file_path&limit=1"
+    )
+    if not 200 <= status < 300:
+        return profile_resume_error(status, existing)
+    if not isinstance(existing, list) or len(existing) > 1:
+        app.logger.warning("Supabase returned an invalid Smart Profile résumé list.")
+        return jsonify({"error": "The Smart Profile résumé response was invalid."}), 502
+
+    new_path = f"{user_id}/profile/resume.pdf"
+    storage_status, storage_payload = supabase_storage_request(
+        "POST", new_path, pdf_bytes, bucket="profile-resumes", upsert=True
+    )
+    if not 200 <= storage_status < 300:
+        return jsonify({"error": "The résumé could not be uploaded. Please try again."}), 502
+
+    now = datetime.now(timezone.utc).isoformat()
+    record = {
+        "user_id": user_id,
+        "file_path": new_path,
+        "uploaded_at": now,
+        "extracted_skills": extract_profile_resume_skills(resume_text),
+        "extracted_text_summary": profile_resume_summary(resume_text),
+        "consent_given": True,
+        "consent_at": now,
+    }
+    if existing:
+        status, saved = supabase_rest_request(
+            f"profile_resume_data?user_id=eq.{user_id}&select=uploaded_at,extracted_skills,consent_given,consent_at",
+            method="PATCH",
+            payload=record,
+        )
+    else:
+        status, saved = supabase_rest_request(
+            "profile_resume_data?select=uploaded_at,extracted_skills,consent_given,consent_at",
+            method="POST",
+            payload=record,
+        )
+    if not 200 <= status < 300 or not isinstance(saved, list) or len(saved) != 1:
+        cleanup_status, _ = supabase_storage_request(
+            "DELETE", new_path, bucket="profile-resumes"
+        )
+        if not 200 <= cleanup_status < 300 and cleanup_status != 404:
+            app.logger.error("Smart Profile résumé metadata failed and cleanup returned HTTP %s.", cleanup_status)
+        return profile_resume_error(status, saved)
+
+    if existing and existing[0].get("file_path") != new_path:
+        supabase_storage_request(
+            "DELETE", existing[0]["file_path"], bucket="profile-resumes"
+        )
+    return jsonify({"resume": profile_resume_metadata(saved[0])}), 201
+
+
+@app.route("/api/profile-resume", methods=["PATCH"])
+def update_profile_resume_skills():
+    error_response = verify_supabase_job_seeker()
+    if error_response:
+        return error_response
+    payload = request.get_json(silent=True)
+    skills = payload.get("extracted_skills") if isinstance(payload, dict) else None
+    if not isinstance(skills, list) or len(skills) > len(SKILLS):
+        return jsonify({"error": "Send a valid list of extracted skills."}), 400
+    normalized = []
+    for skill in skills:
+        if not isinstance(skill, str):
+            return jsonify({"error": "Each extracted skill must be text."}), 400
+        canonical = normalize_skill_name(skill)
+        if canonical and canonical not in normalized:
+            normalized.append(canonical)
+    status, saved = supabase_rest_request(
+        "profile_resume_data?select=uploaded_at,extracted_skills,consent_given,consent_at&limit=1",
+        method="PATCH",
+        payload={"extracted_skills": normalized},
+    )
+    if not 200 <= status < 300 or not isinstance(saved, list) or len(saved) != 1:
+        return profile_resume_error(status, saved)
+    return jsonify({"resume": profile_resume_metadata(saved[0])})
+
+
+@app.route("/api/profile-resume", methods=["DELETE"])
+def delete_profile_resume():
+    error_response = verify_supabase_job_seeker()
+    if error_response:
+        return error_response
+    status, records = supabase_rest_request(
+        "profile_resume_data?select=file_path&limit=1"
+    )
+    if not 200 <= status < 300:
+        return profile_resume_error(status, records)
+    if not isinstance(records, list):
+        return jsonify({"error": "The Smart Profile résumé response was invalid."}), 502
+    if not records:
+        return jsonify({"resume": None})
+    file_path = records[0].get("file_path")
+    status, deleted = supabase_rest_request(
+        "profile_resume_data?select=user_id", method="DELETE"
+    )
+    if not 200 <= status < 300:
+        return profile_resume_error(status, deleted)
+    storage_status, _ = supabase_storage_request(
+        "DELETE", file_path, bucket="profile-resumes"
+    )
+    if not 200 <= storage_status < 300 and storage_status != 404:
+        return jsonify({"error": "Résumé data was removed, but the private file could not be confirmed deleted."}), 502
+    return jsonify({"resume": None})
 
 
 @app.route("/api/resumes", methods=["GET"])
@@ -1379,6 +1519,26 @@ def job_recommendations():
     profile["project_evidence"] = project_records
     profile["portfolio_evidence_available"] = portfolio_available
 
+    resume_status, resume_records = supabase_rest_request(
+        "profile_resume_data?select=extracted_skills,extracted_text_summary&limit=1"
+    )
+    profile_resume_available = 200 <= resume_status < 300
+    if profile_resume_available:
+        if not isinstance(resume_records, list) or len(resume_records) > 1:
+            app.logger.warning("Supabase returned an invalid Smart Profile résumé response.")
+            return jsonify({"error": "The Smart Profile résumé response was invalid."}), 502
+        if resume_records:
+            profile_resume = resume_records[0]
+            profile["resume_skills"] = profile_resume.get("extracted_skills", [])
+            profile["resume_text"] = profile_resume.get("extracted_text_summary", "")
+    elif isinstance(resume_records, dict) and resume_records.get("code") in {
+        "42P01", "PGRST202", "PGRST204", "PGRST205"
+    }:
+        profile_resume_available = False
+    else:
+        return job_recommendation_proxy_error(resume_status, resume_records)
+    profile["profile_resume_available"] = profile_resume_available
+
     jobs_status, jobs = supabase_rest_request(
         "job_listings?select=id,provider_id,title,company,location,"
         "workplace_type,employment_type,description,requirements,status,created_at"
@@ -1490,6 +1650,12 @@ def job_recommendation_what_if(job_id):
         return project_error
     profile["project_evidence"] = project_records
     profile["portfolio_evidence_available"] = portfolio_available
+    resume_status, resume_records = supabase_rest_request(
+        "profile_resume_data?select=extracted_skills,extracted_text_summary&limit=1"
+    )
+    if 200 <= resume_status < 300 and isinstance(resume_records, list) and resume_records:
+        profile["resume_skills"] = resume_records[0].get("extracted_skills", [])
+        profile["resume_text"] = resume_records[0].get("extracted_text_summary", "")
 
     learning_status, learning_records = supabase_rest_request(
         "user_learning_plans?select=status,"
@@ -1685,74 +1851,6 @@ def delete_portfolio_project(project_id):
     if 200 <= status < 300 and not payload:
         return jsonify({"error": "That portfolio project was not found."}), 404
     return portfolio_proxy_response(status, payload)
-
-
-@app.route("/api/star-stories", methods=["GET"])
-def star_stories():
-    error_response = verify_supabase_job_seeker()
-    if error_response:
-        return error_response
-
-    status, payload = supabase_rest_request(
-        "star_stories?select=id,title,situation,task,action,result,skill_tags,created_at,updated_at"
-        "&order=updated_at.desc"
-    )
-    return star_story_proxy_response(status, payload, "Could not load your STAR stories.")
-
-
-@app.route("/api/star-stories", methods=["POST"])
-def create_star_story():
-    error_response = verify_supabase_job_seeker()
-    if error_response:
-        return error_response
-    if not request.is_json:
-        return jsonify({"error": "Send STAR story details as JSON."}), 400
-    try:
-        values = validate_star_story_payload(request.get_json())
-    except (BadRequest, ValueError) as error:
-        return jsonify({"error": str(error) or "STAR story details are invalid."}), 400
-
-    status, payload = supabase_rest_request("star_stories", method="POST", payload=values)
-    return star_story_proxy_response(status, payload, "The STAR story could not be saved.")
-
-
-@app.route("/api/star-stories/<string:story_id>", methods=["PATCH"])
-def update_star_story(story_id):
-    error_response = verify_supabase_job_seeker()
-    if error_response:
-        return error_response
-    try:
-        story_id = validate_learning_id(story_id, "STAR story ID")
-        if not request.is_json:
-            raise ValueError("Send STAR story changes as JSON.")
-        values = validate_star_story_payload(request.get_json())
-    except (BadRequest, ValueError) as error:
-        return jsonify({"error": str(error) or "STAR story details are invalid."}), 400
-
-    status, payload = supabase_rest_request(
-        f"star_stories?id=eq.{story_id}", method="PATCH", payload=values
-    )
-    if 200 <= status < 300 and not payload:
-        return jsonify({"error": "That STAR story was not found."}), 404
-    return star_story_proxy_response(status, payload)
-
-
-@app.route("/api/star-stories/<string:story_id>", methods=["DELETE"])
-def delete_star_story(story_id):
-    error_response = verify_supabase_job_seeker()
-    if error_response:
-        return error_response
-    try:
-        story_id = validate_learning_id(story_id, "STAR story ID")
-    except ValueError as error:
-        return jsonify({"error": str(error)}), 400
-
-    status, payload = supabase_rest_request(
-        f"star_stories?id=eq.{story_id}", method="DELETE"
-    )
-    if 200 <= status < 300 and not payload:
-        return jsonify({"error": "That STAR story was not found."}), 404
-    return star_story_proxy_response(status, payload)
 
 
 @app.route("/api/learning/recommendations", methods=["POST"])

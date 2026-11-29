@@ -106,7 +106,6 @@
                 <a class="nav-link" href="#applications" data-account-type="job_seeker"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="#icon-clock"></use></svg></span><span>My applications</span></a>
                 <a class="nav-link" href="#application-materials" data-account-type="job_seeker"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="#icon-file"></use></svg></span><span>Resume &amp; Cover Letter</span></a>
                 <p class="nav-label" data-nav-account-type="job_seeker">CAREER TOOLS</p>
-                <a class="nav-link" href="#star-story-bank" data-account-type="job_seeker"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="#icon-book"></use></svg></span><span>STAR Story Bank</span></a>
                 <a class="nav-link" href="#interview-prep-workspace" data-account-type="job_seeker"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="#icon-briefcase"></use></svg></span><span>Interview Prep</span></a>
                 <a class="nav-link" href="#ai-assist-workspace" data-account-type="job_seeker"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="#icon-sparkles"></use></svg></span><span>AI Assistant</span></a>
                 <a class="nav-link" href="#skills-workspace" data-account-type="job_seeker"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="#icon-target"></use></svg></span><span>Skill Gap Analysis</span></a>
@@ -283,6 +282,8 @@
                     <label class="sr-only" for="job-match-filter">Filter by skills match level</label>
                     <select id="job-match-filter">
                         <option value="all">All match levels</option>
+                        <option value="minimum-75">Minimum alignment: 75</option>
+                        <option value="minimum-60">Minimum alignment: 60</option>
                         <option value="strong">Strong match (75-100)</option>
                         <option value="moderate">Moderate match (40-74)</option>
                         <option value="limited">Limited match (0-39)</option>
@@ -291,7 +292,7 @@
                     </select>
                     <label class="sr-only" for="job-sort">Sort jobs</label>
                     <select id="job-sort">
-                        <option value="relevance">Sort by profile alignment</option>
+                        <option value="relevance">Best aligned jobs</option>
                         <option value="newest">Sort by newest</option>
                         <option value="company">Sort by company A-Z</option>
                     </select>
@@ -448,7 +449,7 @@
                     <div>
                         <p class="eyebrow">INTERVIEW CONFIDENCE</p>
                         <h2>Practice for the role, not just the interview.</h2>
-                        <p class="subtitle">Build a focused question set from the job description. Your text is processed for this request and is not stored. Add a saved <a href="#star-story-bank">STAR story</a> to your private answer notes; it stays in your browser and is not sent to Gemini.</p>
+                        <p class="subtitle">Build a focused question set from the job description. Your text is processed for this request and is not stored.</p>
                     </div>
                 </div>
                 <form id="interview-prep-form" class="tool-form interview-prep-form">
@@ -492,46 +493,6 @@
                         <h4>Interview-day checklist</h4>
                         <ul id="interview-checklist"></ul>
                     </section>
-                </div>
-            </section>
-
-            <section class="page-view section-block workspace-section" id="star-story-bank" data-page-view data-page-title="STAR Story Bank" data-account-type="job_seeker">
-                <div class="section-heading">
-                    <div>
-                        <p class="eyebrow">YOUR EXPERIENCE, ORGANIZED</p>
-                        <h2>STAR Story Bank</h2>
-                        <p class="subtitle">Save concise Situation, Task, Action, and Result examples for interview practice. Stories are private to your account, self-reported, and not verified or shared with employers.</p>
-                    </div>
-                </div>
-                <form id="star-story-form" class="tool-form star-story-form">
-                    <h3 id="star-story-form-heading">Add a story</h3>
-                    <div class="interview-form-grid">
-                        <div>
-                            <label for="star-story-title">Story title</label>
-                            <input id="star-story-title" name="title" maxlength="120" required placeholder="e.g. Improved a team handoff">
-                        </div>
-                        <div>
-                            <label for="star-story-skill-tags">Skill tags <span class="muted-text">(comma-separated, optional)</span></label>
-                            <input id="star-story-skill-tags" name="skill_tags" maxlength="600" placeholder="e.g. communication, planning">
-                        </div>
-                    </div>
-                    <label for="star-story-situation">Situation</label>
-                    <textarea id="star-story-situation" name="situation" rows="2" maxlength="1200" required></textarea>
-                    <label for="star-story-task">Task</label>
-                    <textarea id="star-story-task" name="task" rows="2" maxlength="1200" required></textarea>
-                    <label for="star-story-action">Action</label>
-                    <textarea id="star-story-action" name="action" rows="3" maxlength="1600" required></textarea>
-                    <label for="star-story-result">Result</label>
-                    <textarea id="star-story-result" name="result" rows="2" maxlength="1200" required></textarea>
-                    <p class="muted-text">Keep all story text to 1,700 characters or fewer. Stories are user-provided examples, not verified evidence of proficiency.</p>
-                    <div class="interview-form-footer">
-                        <button class="primary-button" type="submit" id="save-star-story">Save story</button>
-                        <button class="secondary-button" type="button" id="cancel-star-story-edit" hidden>Cancel edit</button>
-                    </div>
-                </form>
-                <p id="star-story-message" class="form-message" role="status" aria-live="polite"></p>
-                <div id="star-story-list" class="portfolio-project-list" aria-live="polite">
-                    <div class="empty-state"><strong>Loading your private stories...</strong></div>
                 </div>
             </section>
 
@@ -653,6 +614,40 @@
                     <button class="primary-button" type="submit">Save profile</button>
                     <p id="my-profile-message" class="form-message" role="status" aria-live="polite"></p>
                 </form>
+                <section class="portfolio-panel smart-profile-panel" aria-labelledby="smart-profile-title">
+                    <div class="section-heading">
+                        <div>
+                            <p class="eyebrow">SMART PROFILE</p>
+                            <h3 id="smart-profile-title">Résumé and details.</h3>
+                            <p class="subtitle">Upload one private résumé so CareerLens can compare your evidence with every published job. Only you can see this résumé; providers never can.</p>
+                        </div>
+                    </div>
+                    <form id="profile-resume-form" class="tool-form">
+                        <label for="profile-resume-file">Résumé PDF <span class="muted-text">(maximum 5 MB)</span></label>
+                        <input id="profile-resume-file" name="resume" type="file" accept="application/pdf,.pdf">
+                        <label class="ai-consent" for="profile-resume-consent">
+                            <input id="profile-resume-consent" type="checkbox" required>
+                            <span>I agree that CareerLens may store this résumé and its extracted skills privately for my own job-alignment comparisons. It will not be shown to employers.</span>
+                        </label>
+                        <div class="interview-form-footer">
+                            <span class="muted-text">Replacing the résumé removes the previous private file and extracted data.</span>
+                            <button class="primary-button" id="profile-resume-submit" type="submit">Upload résumé</button>
+                        </div>
+                        <p id="profile-resume-message" class="form-message" role="status" aria-live="polite"></p>
+                    </form>
+                    <div id="profile-resume-summary" class="profile-resume-summary" hidden>
+                        <p><strong>Last updated:</strong> <span id="profile-resume-updated"></span></p>
+                        <p><strong>Skills found:</strong> <span id="profile-resume-skill-count"></span></p>
+                        <div id="profile-resume-skills" class="skill-chip-list" aria-label="Extracted résumé skills"></div>
+                        <label for="profile-resume-skill-editor">Edit extracted skills <span class="muted-text">(comma-separated recognized skills)</span></label>
+                        <input id="profile-resume-skill-editor" maxlength="1200" placeholder="e.g. Python, Flask, SQL">
+                        <button class="secondary-button" id="profile-resume-skill-save" type="button">Save skill edits</button>
+                        <div class="interview-form-footer">
+                            <span class="muted-text">Remove any skill that does not accurately represent your experience.</span>
+                            <button class="secondary-button" id="profile-resume-delete" type="button">Delete résumé</button>
+                        </div>
+                    </div>
+                </section>
                 <section class="portfolio-panel" aria-labelledby="portfolio-title">
                     <div class="section-heading">
                         <div><p class="eyebrow">PRIVATE PORTFOLIO</p><h3 id="portfolio-title">Projects and skill evidence.</h3><p class="subtitle">Projects are private to your account. Skills are user-listed; describe your contribution so you can review evidence in context.</p></div>

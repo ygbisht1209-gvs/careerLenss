@@ -68,6 +68,64 @@ class JobMatchingTests(unittest.TestCase):
         self.assertTrue(match["relevant_evidence"])
         self.assertIn("not an independent", match["required_skills"][0]["explanation"])
 
+    def test_profile_resume_evidence_counts_mentions_without_context_as_assessment(self):
+        job = {
+            "id": "job-resume",
+            "title": "Backend Developer",
+            "company": "Example",
+            "description": "Required: Python and Flask.",
+            "requirements": "",
+        }
+        profile = {
+            "resume_skills": ["Python", "Flask"],
+            "resume_text": "Python, Flask",
+        }
+
+        result = build_job_recommendations([job], profile)
+        match = result["jobs"][0]["match"]
+
+        self.assertEqual(match["score"], 35)
+        self.assertEqual(
+            [item["status"] for item in match["required_skills"]],
+            ["Needs assessment", "Needs assessment"],
+        )
+        self.assertTrue(all(item["evidence"] for item in match["required_skills"]))
+
+    def test_profile_resume_context_can_demonstrate_a_skill(self):
+        job = {
+            "id": "job-resume-context",
+            "title": "Backend Developer",
+            "company": "Example",
+            "description": "Required: Python.",
+            "requirements": "",
+        }
+        profile = {
+            "resume_skills": ["Python"],
+            "resume_text": "Built and tested Python services for a course project.",
+        }
+
+        match = build_job_recommendations([job], profile)["jobs"][0]["match"]
+
+        self.assertEqual(match["score"], 100)
+        self.assertEqual(match["required_skills"][0]["status"], "Demonstrated")
+
+    def test_removed_profile_resume_skill_no_longer_contributes_evidence(self):
+        job = {
+            "id": "job-resume-removed",
+            "title": "Backend Developer",
+            "company": "Example",
+            "description": "Required: Python.",
+            "requirements": "",
+        }
+
+        match = build_job_recommendations([job], {
+            "resume_skills": [],
+            "resume_text": "Python",
+        })["jobs"][0]["match"]
+
+        self.assertIsNone(match["score"])
+        self.assertEqual(match["required_skills"][0]["status"], "No evidence found")
+
     def test_what_if_simulation_is_deterministic_and_does_not_mutate_profile(self):
         job = {
             "id": "job-1",

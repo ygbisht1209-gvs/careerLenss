@@ -25,6 +25,32 @@ five-request-per-minute cap per authenticated session. A keyed hash of the
 bearer token is held in memory per Flask process; the cap is not distributed
 across multiple Gunicorn workers or instances.
 
+### Smart Profile résumé
+
+These routes require an authenticated job seeker and the owner-scoped RLS from
+`backend/migrations/phase14_smart_profile.sql`. The migration is manual and is
+not run by Flask.
+
+- `POST /api/profile-resume` accepts `multipart/form-data` with `resume` and
+  `consent=true`. The PDF must be no larger than 5 MiB, use a PDF filename and
+  MIME type, and contain readable text. Flask parses it in memory, extracts
+  skills from the built-in vocabulary, uploads it to the private
+  `profile-resumes` bucket under the seeker's folder, and saves a capped text
+  summary. Success is `201` with metadata only: `uploaded_at`, `skill_count`,
+  `extracted_skills`, `consent_given`, and `consent_at`.
+- `GET /api/profile-resume` returns the same metadata or `null`. It never
+  returns the private storage path, résumé text, or another user's record.
+- `PATCH /api/profile-resume` accepts `{ "extracted_skills": [...] }` so the
+  owner can remove or retain canonical extracted skills.
+- `DELETE /api/profile-resume` removes the owner row and private Storage object.
+  It returns `200` with `{"resume": null}` after both removals are confirmed;
+  storage cleanup failures return a sanitized `502`.
+
+Smart Profile résumé evidence is used only in the signed-in seeker's own job
+recommendation request. A résumé keyword without contextual experience counts
+as mention-only evidence; it does not establish proficiency. Providers never
+receive Smart Profile résumé records or files.
+
 ### `GET /api/application-materials/<job_id>`
 
 - **Purpose:** Load the signed-in job seeker's saved résumé bullets and cover letter for one listing.
@@ -167,8 +193,10 @@ token for Supabase REST and Storage operations. Run
 - **Errors:** `401` unauthenticated; `403` not a seeker; `502`/`503` when
   required Supabase records fail or are malformed. Missing recognized optional
   learning/portfolio migrations are reported or omitted as handled in code.
-- **Data sources:** User-scoped career profile, portfolio projects, learning
-  records, and published job listings.
+- **Data sources:** User-scoped career profile, private Smart Profile résumé
+  summary/skills, portfolio projects, learning records, and published job
+  listings. Résumé-only keywords remain mention-only evidence unless contextual
+  résumé text supports a demonstrated classification.
 
 ### `POST /api/job-recommendations/<job_id>/what-if`
 
@@ -225,26 +253,7 @@ row owner from `auth.uid()`; callers cannot choose a `user_id`.
   are source-contract assertions; live isolation requires a Supabase test
   project.
 
-## 5. STAR story bank
-
-All routes require an authenticated job seeker and the
-`backend/migrations/phase25_star_story_bank.sql` migration. RLS scopes each row
-to its `user_id`; the caller cannot supply or change that owner.
-
-- `GET /api/star-stories` returns the caller's stories ordered by most recently
-  updated. An empty bank is returned as `[]`.
-- `POST /api/star-stories` accepts `title`, `situation`, `task`, `action`,
-  `result`, and `skill_tags`. Text sections are length-limited and their
-  combined content is capped at 1,700 characters. At most 12 skill tags of
-  1–50 characters are accepted.
-- `PATCH /api/star-stories/<story_id>` accepts the same complete story shape
-  and updates only a caller-owned row.
-- `DELETE /api/star-stories/<story_id>` removes only a caller-owned row.
-- Stories are self-reported, not verified evidence of proficiency. Interview
-  Prep can insert a selected story into browser-only answer notes; this
-  integration does not send the story to Gemini or persist the notes.
-
-## 6. Provider, notification, and interview routes
+## 5. Provider, notification, and interview routes
 
 All `/api/provider/...` routes verify the provider role in Flask and continue
 to rely on Supabase RLS for listing/application ownership.

@@ -36,6 +36,21 @@ _SCORE_VALUES = {
 }
 
 
+def _filter_resume_text(resume_text, allowed_skills):
+    """Keep contextual résumé text while honoring owner-edited skill removals."""
+    if not resume_text:
+        return ""
+    allowed = set(allowed_skills)
+    characters = list(resume_text)
+    for skill in SKILLS:
+        if skill.name in allowed:
+            continue
+        for match in _skill_matches(resume_text, skill):
+            for index in range(match.start(), match.end()):
+                characters[index] = " "
+    return "".join(characters)
+
+
 def _requirement_category(segment, start, end):
     clause_start = max(
         segment.rfind(delimiter, 0, start) for delimiter in (";", "\n")
@@ -155,6 +170,17 @@ def build_job_recommendations(
         for skill in listed_skills
         if isinstance(skill, str) and skill.strip()
     ]
+    resume_skills = profile.get("resume_skills")
+    if not isinstance(resume_skills, list):
+        resume_skills = []
+    resume_skills = [
+        skill.strip()
+        for skill in resume_skills
+        if isinstance(skill, str) and skill.strip()
+    ]
+    resume_text = profile.get("resume_text")
+    resume_text = resume_text.strip() if isinstance(resume_text, str) else ""
+    resume_text = _filter_resume_text(resume_text, resume_skills).strip()
 
     profile_context = "\n".join(
         value.strip()
@@ -164,12 +190,17 @@ def build_job_recommendations(
     project_evidence = profile.get("project_evidence")
     if not isinstance(project_evidence, (list, tuple)):
         project_evidence = []
-    has_profile_evidence = bool(listed_skills or profile_context or project_evidence)
+    has_profile_evidence = bool(
+        listed_skills or profile_context or project_evidence or resume_skills or resume_text
+    )
     profile_complete = bool(
         profile_context
         and listed_skills
         and isinstance(profile.get("target_role"), str)
         and profile["target_role"].strip()
+    )
+    has_smart_profile_evidence = bool(
+        has_profile_evidence or profile.get("profile_resume_available")
     )
     missing_profile_fields = [
         label
@@ -218,7 +249,8 @@ def build_job_recommendations(
         classified = [item for item in extracted if item["category"] != "unspecified"]
         analysis = analyze_skill_gaps(
             "\n".join((requirements_text, description)),
-            user_text=", ".join(listed_skills),
+            user_text=", ".join(listed_skills + resume_skills),
+            resume_text=resume_text,
             experience_text=profile_context,
             project_evidence=project_evidence,
         )
@@ -359,10 +391,14 @@ def build_job_recommendations(
         "jobs": recommendations,
         "profile": {
             "complete": profile_complete,
+            "has_evidence": has_smart_profile_evidence,
             "missing_fields": missing_profile_fields,
             "learning_records_available": learning_records_available,
             "portfolio_evidence_available": profile.get(
                 "portfolio_evidence_available", True
+            ),
+            "profile_resume_available": profile.get(
+                "profile_resume_available", False
             ),
         },
         "scoring": {

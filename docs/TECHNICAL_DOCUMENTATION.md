@@ -19,7 +19,8 @@
 │   ├── supabase_schema.sql             # Base schema, RLS, Storage policies
 │   └── migrations/
 │       ├── phase3_learning.sql         # Learning catalogue and user plans
-│       └── phase5_portfolio.sql        # Private portfolio projects
+│       ├── phase5_portfolio.sql        # Private portfolio projects
+│       └── phase14_smart_profile.sql   # Owner-only résumé and alert preferences
 ├── docs/                               # Academic and technical documentation
 ├── tests/
 │   ├── test_app.py                     # Flask API/validation tests
@@ -49,8 +50,11 @@ consent. No service-role key is required.
 
 Résumé analysis parses an uploaded PDF in memory. Application résumés are
 uploaded directly from the browser to the private Supabase Storage bucket.
+Smart Profile résumés are uploaded through Flask to a separate private bucket;
+only the owner can read the stored record or object. The browser receives
+metadata and canonical extracted skills, never the storage path or résumé text.
 CareerLens does not depend on a persistent local filesystem for application
-records or resume files.
+records or résumé files.
 
 ## 3. Prerequisites and installation
 
@@ -104,11 +108,31 @@ In Supabase Authentication URL Configuration, set the Site URL and redirect
 allowlist for the local or deployed application origin. For local startup, the
 README documents `http://127.0.0.1:5000` and `http://localhost:5000`.
 
-The schema files define RLS and a private `application-resumes` bucket. This
-documentation does not certify the live project's applied schema or policy
-state. Never disable RLS or make the résumé bucket public to bypass setup.
+The schema files define RLS and private `application-resumes` and
+`profile-resumes` buckets. Run `phase14_smart_profile.sql` manually to enable
+Smart Profile; the application never runs migrations. The Smart Profile table,
+Storage policies, and alert-preference table are owner-scoped, and provider
+policies do not grant access. This documentation does not certify the live
+project's applied schema or policy state. Never disable RLS or make either
+résumé bucket public to bypass setup.
 
-## 6. Local execution
+## 6. Smart Profile and alignment data flow
+
+For a job seeker, `POST /api/profile-resume` validates the PDF signature,
+parses text with `pypdf`, extracts only the built-in vocabulary, stores a
+capped summary and consent timestamp, then uploads the PDF under
+`<auth.uid()>/profile/resume.pdf`. The route uses the caller's bearer token;
+no service-role key is used. `GET`, `PATCH`, and `DELETE` expose or mutate only
+the caller's owner-scoped record.
+
+`GET /api/job-recommendations` combines the caller's profile, portfolio,
+learning records, and Smart Profile résumé summary/skills. Résumé-only
+mentions are classified as `Needs assessment`; contextual résumé text can be
+`Demonstrated`. Existing 80% required / 20% preferred weights and the
+non-hiring-prediction disclaimer remain unchanged. Providers never receive
+Smart Profile résumé evidence.
+
+## 7. Local execution
 
 From the repository root:
 

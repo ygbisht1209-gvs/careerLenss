@@ -74,16 +74,12 @@ is not shared across multiple workers or instances.
     after Phases 16 and 23. Database locking prevents a provider from having
     overlapping booked slots, and only the applicant or listing provider can
     view or change the related booking.
-13. To enable the private STAR Story Bank, run
-    [`backend/migrations/phase25_star_story_bank.sql`](backend/migrations/phase25_star_story_bank.sql)
-    in the same project. Job seekers can create, edit, and delete their own
-    self-reported stories; row-level security denies other accounts and providers.
-14. To enable employer response metrics, run
+13. To enable employer response metrics, run
     [`backend/migrations/phase26_employer_response_transparency.sql`](backend/migrations/phase26_employer_response_transparency.sql)
     after the base schema and Phase 19 status-history migration. It exposes
     thresholded aggregate metrics and provider-scoped reads of stage events;
     status events are not backfilled or client-writable.
-15. Phase 27 is also required for the structured rejection workflow described
+14. Phase 27 is also required for the structured rejection workflow described
     in step 8. Run
     [`backend/migrations/phase27_structured_rejection_feedback.sql`](backend/migrations/phase27_structured_rejection_feedback.sql)
     after the base schema and Phase 20. Providers must select one fixed
@@ -91,6 +87,12 @@ is not shared across multiple workers or instances.
     explicitly shared. The Phase 27 RPC updates the stage and rejection
     details atomically, and applicant reads redact unshared notes. Migrations
     are manual; the app does not apply them automatically.
+15. To enable Smart Profile résumé storage and owner-scoped extracted skills,
+    run [`backend/migrations/phase14_smart_profile.sql`](backend/migrations/phase14_smart_profile.sql)
+    in the same Supabase project. This creates a private `profile-resumes`
+    bucket, stores one résumé and a capped text summary per job seeker, and
+    creates owner-only alert preferences. The app does not run this migration
+    automatically.
 16. To manage multiple résumé versions, run
     [`backend/migrations/phase28_resume_version_management.sql`](backend/migrations/phase28_resume_version_management.sql)
     after Phase 22. It adds upload-size metadata, enforces a 10-version owner
@@ -192,16 +194,28 @@ metadata while preserving files already submitted with applications. RLS
 limits version management to the owner, and providers can access only a résumé
 version selected for an application on their listing.
 
+## Smart Profile privacy
+
+After Phase 14, **My Profile** includes a Smart Profile résumé section. A job
+seeker can store one PDF in the private `profile-resumes` bucket, review the
+recognized built-in skills, remove extracted skills, replace the PDF, or delete
+the résumé and extracted data. Flask validates and parses the PDF in memory;
+the stored summary is capped and the storage path is never returned to the
+browser. Only the signed-in owner can read or manage the résumé record and
+file. Providers cannot access Smart Profile résumé files or extracted data.
+
 ## Explainable job recommendations
 
 The job seeker **Find jobs** page sorts published CareerLens listings by a
 deterministic profile-to-job evidence alignment. The feature uses
-`job_listings`, the signed-in user's existing `career_profiles` row, and (when
-the migrations are installed) that user's private portfolio and learning-plan
-records through the authenticated Flask API and existing Supabase row-level
-security. Until the Phase 5 migration is installed, portfolio evidence is
-omitted and the dashboard displays a setup message. It does not read application
-résumés, employer notes, or other users' profiles.
+`job_listings`, the signed-in user's existing `career_profiles` row, that user's
+private Smart Profile résumé evidence, and (when the migrations are installed)
+that user's private portfolio and learning-plan records through the authenticated
+Flask API and existing Supabase row-level security. Smart Profile résumé text is
+parsed in memory, stored only as a capped private owner summary, and is never
+exposed to providers. Until the Phase 5 or Phase 14 migrations are installed,
+the related evidence is omitted and the dashboard displays a setup message. It
+does not read application résumés, employer notes, or other users' profiles.
 
 Skills in the listing's structured `requirements` field are treated as required
 unless the wording explicitly marks them preferred. Skills in the description
@@ -559,11 +573,6 @@ applicant data.
   sets, practice notes, progress tracking, and a downloadable interview
   checklist from a job description. Input text is processed for the request
   and is not stored; prompts are practice ideas, not interview predictions.
-- A private STAR Story Bank lets job seekers save, edit, and delete concise
-  self-reported Situation, Task, Action, and Result examples with optional
-  skill tags. Stories are not verified or shared with employers. In Interview
-  Prep, a selected story can be added to browser-only answer notes; it is not
-  sent to Gemini by that workflow.
 - Authenticated, job-seeker-only Skill Gap Analysis compares recognized
   requirements in a job description with profile skills, optional experience
   notes, and an optional uploaded résumé PDF. It distinguishes contextual
