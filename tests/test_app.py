@@ -1121,18 +1121,19 @@ class CareerLensApiTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         for sql in (migration, schema):
-            self.assertIn("security definer", sql)
-            self.assertIn("set search_path = ''", sql)
-            self.assertIn("not public.is_job_provider()", sql)
-            self.assertIn("where user_id = (select auth.uid())", sql)
-            self.assertIn("and account_type = 'job_provider'", sql)
+            normalized_sql = " ".join(sql.split()).replace("( ", "(")
+            self.assertIn("security definer", normalized_sql)
+            self.assertIn("set search_path = ''", normalized_sql)
+            self.assertIn("not public.is_job_provider()", normalized_sql)
+            self.assertIn("where user_id = (select auth.uid())", normalized_sql)
+            self.assertIn("and account_type = 'job_provider'", normalized_sql)
             self.assertIn(
                 "revoke all on function public.update_my_employer_recruiter_title(text)",
-                sql,
+                normalized_sql,
             )
             self.assertIn(
                 "grant execute on function public.update_my_employer_recruiter_title(text)",
-                sql,
+                normalized_sql,
             )
         self.assertIn(
             'supabaseClient.rpc(\n        "update_my_employer_recruiter_title"',
@@ -2180,7 +2181,12 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertEqual(invalid_company.status_code, 400)
 
     def test_application_materials_require_explicit_consent_and_valid_job_id(self):
-        with patch.object(app_module, "verify_supabase_job_seeker", return_value=None):
+        user = {"id": "11111111-1111-4111-8111-111111111111"}
+        with patch.object(
+            app_module,
+            "verify_supabase_job_seeker_identity",
+            return_value=(user, None),
+        ):
             no_consent = self.client.post(
                 "/api/application-materials",
                 headers={"Authorization": "Bearer valid-session"},
@@ -2199,21 +2205,24 @@ class CareerLensApiTests(unittest.TestCase):
 
     def test_application_materials_bound_profile_and_job_text_before_gemini(self):
         job_id = "00000000-0000-0000-0000-000000000001"
+        user_id = "11111111-1111-4111-8111-111111111111"
         responses = [
             (200, [{"id": job_id, "title": "Engineer", "description": "Role"}]),
             (200, [{}]),
             (200, []),
-            (200, []),
+            (200, [{"display_name": "Applicant"}]),
         ]
         with patch.object(
-            app_module, "verify_supabase_job_seeker", return_value=None
+            app_module,
+            "verify_supabase_job_seeker_identity",
+            return_value=({"id": user_id}, None),
         ), patch.object(
             app_module, "GEMINI_API_KEY", "test-key"
         ), patch.object(
             app_module, "MAX_APPLICATION_MATERIALS_INPUT_LENGTH", 1
         ), patch.object(
             app_module, "supabase_rest_request", side_effect=responses
-        ), patch.object(app_module, "urlopen") as gemini_request:
+        ) as rest_request, patch.object(app_module, "urlopen") as gemini_request:
             response = self.client.post(
                 "/api/application-materials",
                 headers={"Authorization": "Bearer seeker-session"},
@@ -2222,6 +2231,10 @@ class CareerLensApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 413)
         self.assertIn("input limit", response.json["error"])
+        self.assertIn(
+            f"user_id=eq.{user_id}&account_type=eq.job_seeker",
+            rest_request.call_args_list[-1].args[0],
+        )
         gemini_request.assert_not_called()
 
     def test_application_materials_share_gemini_rate_limit(self):
@@ -2233,7 +2246,9 @@ class CareerLensApiTests(unittest.TestCase):
             (200, []),
         ]
         with patch.object(
-            app_module, "verify_supabase_job_seeker", return_value=None
+            app_module,
+            "verify_supabase_job_seeker_identity",
+            return_value=({"id": "11111111-1111-4111-8111-111111111111"}, None),
         ), patch.object(
             app_module, "GEMINI_API_KEY", "test-key"
         ), patch.object(

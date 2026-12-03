@@ -3104,9 +3104,14 @@ def download_interview_calendar(application_id):
 
 @app.route("/api/application-materials", methods=["POST"])
 def generate_application_materials():
-    error_response = verify_supabase_job_seeker()
+    user, error_response = verify_supabase_job_seeker_identity()
     if error_response:
         return error_response
+    try:
+        user_id = str(uuid.UUID(user.get("id")))
+    except (AttributeError, TypeError, ValueError):
+        app.logger.warning("Supabase returned an invalid application-material user identity.")
+        return jsonify({"error": "Could not verify the authenticated user."}), 502
     if not request.is_json:
         return jsonify({"error": "Send application material details as JSON."}), 400
     payload = request.get_json(silent=True)
@@ -3131,7 +3136,7 @@ def generate_application_materials():
         "career_projects?select=title,description,skills,contribution,project_url,started_on,completed_on&order=updated_at.desc&limit=50"
     )
     account_status, accounts = supabase_rest_request(
-        "user_accounts?select=display_name"
+        f"user_accounts?select=display_name&user_id=eq.{user_id}&account_type=eq.job_seeker"
     )
     if not all(200 <= status < 300 for status in (job_status, profile_status, project_status, account_status)):
         missing_codes = [
