@@ -1050,7 +1050,7 @@ async function copyApplicationMaterials() {
     const coverLetter = document.getElementById("application-material-cover-letter").textContent;
     try {
         await navigator.clipboard.writeText(`${bullets}\n\nCover Letter\n\n${coverLetter}`);
-        setMessage(document.getElementById("application-material-message"), "Résumé bullets and cover letter copied.", "success");
+        setMessage(document.getElementById("application-material-message"), "Resume bullets and cover letter copied.", "success");
     } catch (error) {
         setMessage(document.getElementById("application-material-message"), "Could not access the clipboard.", "error");
     }
