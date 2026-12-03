@@ -5239,3 +5239,170 @@ transition-duration: 0.18s;
         width: 100%;
     }
 }
+
+@media (max-width: 900px) {
+    .workspace {
+        height: auto;
+        min-height: 100vh;
+        overflow: visible;
+        flex-direction: column;
+    }
+
+    .sidebar {
+        position: sticky;
+        top: env(safe-area-inset-top, 0px);
+        width: 100%;
+        min-width: 0;
+        height: auto;
+        padding: 14px 18px 10px;
+        border-right: 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .sidebar > .brand {
+        margin: 0 0 10px;
+    }
+
+    .sidebar > .nav-label,
+    .sidebar-bottom,
+    .side-nav .nav-label {
+        display: none;
+    }
+
+    .side-nav {
+        min-height: auto;
+        flex: 0 0 auto;
+        flex-direction: row;
+        gap: 5px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 0 0 4px;
+        scroll-padding-inline: 16px;
+        scroll-snap-type: x proximity;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .nav-link {
+        flex: 0 0 auto;
+        min-height: 44px;
+        scroll-snap-align: start;
+    }
+
+    .main-content {
+        width: 100%;
+        height: auto;
+        min-height: calc(100vh - 110px);
+        overflow: visible;
+        padding: 0 18px;
+        scrollbar-gutter: auto;
+    }
+
+    .topbar {
+        margin: 0 -18px;
+        padding: 0 18px;
+    }
+
+    .page-view {
+        width: 100%;
+        min-width: 0;
+        min-height: calc(100vh - 170px);
+    }
+
+    .page-view > *,
+    .section-block > *,
+    .workspace-section > *,
+    .section-heading > * {
+        min-width: 0;
+    }
+
+    .learning-panel > .section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .resume-version-management {
+        min-width: 0;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .resume-version-management > * {
+        min-width: 0;
+    }
+
+    .resume-manager-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .resume-manager-form > div {
+        min-width: 0;
+    }
+
+    .resume-manager-form input {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .learning-analysis-link {
+        width: fit-content;
+    }
+}
+
+@media (max-width: 760px) {
+    .auth-tab,
+    .primary-button,
+    .secondary-button,
+    .application-actions button {
+        min-height: 44px;
+    }
+
+    .tool-form input:not([type="checkbox"]):not([type="radio"]),
+    .tool-form select,
+    .tool-form textarea,
+    .application-controls input,
+    .application-controls select {
+        font-size: 16px;
+    }
+}
+
+@media (max-width: 460px) {
+    .main-content {
+        padding-right: 14px;
+        padding-left: 14px;
+    }
+
+    .topbar {
+        margin-right: -14px;
+        margin-left: -14px;
+        padding-right: 14px;
+        padding-left: 14px;
+    }
+
+    .page-view {
+        padding-top: 20px;
+        padding-bottom: 40px;
+    }
+
+    .page-view .section-heading h2 {
+        font-size: clamp(22px, 6vw, 27px);
+        letter-spacing: -0.6px;
+    }
+
+    .learning-progress-summary article {
+        min-width: 0;
+        padding: 12px;
+    }
+
+    .learning-progress-summary span,
+    .learning-progress-summary strong,
+    .learning-progress-summary small {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .auth-screen {
+        min-height: 100svh;
+        padding-top: max(24px, env(safe-area-inset-top));
+        padding-bottom: max(24px, env(safe-area-inset-bottom));
+    }
+}

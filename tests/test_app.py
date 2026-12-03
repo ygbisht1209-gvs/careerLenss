@@ -89,7 +89,7 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertEqual(page.headers["Cache-Control"], "no-store")
         self.assertIn(b"CareerLens", page.data)
         self.assertIn(b"AI Assistant", page.data)
-        self.assertIn(b"R\xc3\xa9sum\xc3\xa9 Feedback", page.data)
+        self.assertIn(b"Resume Feedback", page.data)
         self.assertIn(b"Interview Answers", page.data)
         self.assertIn(b"Ask a Question", page.data)
         self.assertNotIn(b"Career Coach", page.data)
