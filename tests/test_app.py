@@ -429,6 +429,19 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertIn("storage.foldername(name))[1] = (select auth.uid())::text", migration)
         self.assertNotIn("service_role", migration)
 
+    def test_smart_profile_migrations_are_incremental_and_ordered(self):
+        migrations = Path(__file__).parents[1] / "backend" / "migrations"
+        phase_29 = (migrations / "phase_29.sql").read_text(encoding="utf-8")
+        phase_30 = (migrations / "phase_30.sql").read_text(encoding="utf-8")
+        phase_31 = (migrations / "phase_31.sql").read_text(encoding="utf-8")
+
+        self.assertIn("add column if not exists file_name", phase_29)
+        self.assertIn("add column if not exists resume_checks", phase_30)
+        self.assertNotIn("reviewed_at", phase_30)
+        self.assertIn("after Phase 30", phase_31)
+        self.assertIn("add column if not exists reviewed_at", phase_31)
+        self.assertNotIn("resume_checks", phase_31)
+
     def test_smart_profile_requires_consent_and_seeker_role(self):
         denied = ({"error": "Job seekers only."}, 403)
         with patch.object(

@@ -100,6 +100,16 @@ is not shared across multiple workers or instances.
     version insights. Deleting a version detaches its application reference;
     submitted application files remain protected by the existing Storage
     policy. Migrations are manual; the app does not apply them automatically.
+17. For Smart Profile file names, editable skill metadata, and suggestion
+    tracking, run [`backend/migrations/phase_29.sql`](backend/migrations/phase_29.sql)
+    after Phase 14.
+18. For Smart Profile résumé check results, run
+    [`backend/migrations/phase_30.sql`](backend/migrations/phase_30.sql)
+    after Phase 29.
+19. For the explicit Smart Profile review timestamp, run
+    [`backend/migrations/phase_31.sql`](backend/migrations/phase_31.sql)
+    after Phase 30. Run Phases 29, 30, and 31 in order; each migration is
+    rerunnable and the application never applies them automatically.
 
 The learning catalogue is intentionally administrator-managed through the
 Supabase SQL Editor. Add a category and resources only after verifying their

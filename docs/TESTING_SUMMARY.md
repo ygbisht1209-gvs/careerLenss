@@ -1,13 +1,13 @@
 # CareerLens Testing Summary
 
-**Execution date:** 2026-11-29
+**Execution date:** 2026-12-03
 **Environment:** Python 3.14.4, Node.js, Linux workspace
 
 ## Automated checks
 
 | Command | Result |
 |---|---|
-| `python -m unittest discover -s tests -v` | 151 tests passed, including Smart Profile upload/consent/role/privacy/delete contracts, résumé evidence scoring, résumé-version upload validation, ten-version limit, authenticated storage forwarding, owner-scoped management, deletion detachment, and aggregate insight threshold/math contracts |
+| `python -m unittest discover -s tests -v` | 152 tests passed, including Smart Profile upload/consent/role/privacy/delete contracts, incremental Phase 29–31 migration ordering, résumé evidence scoring, résumé-version upload validation, ten-version limit, authenticated storage forwarding, owner-scoped management, deletion detachment, and aggregate insight threshold/math contracts |
 | `node --test tests/test_dashboard_ui.cjs tests/test_learning_ui.cjs` | 10 tests passed |
 | `node --check backend/static/script.js` | Passed |
 | `node --check backend/static/dashboard-ui.js` | Passed |
