@@ -4726,11 +4726,21 @@ transition-duration: 0.18s;
 }
 
 .interview-slots-panel input {
-    min-height: 38px;
+    width: 100%;
+    min-height: 44px;
     max-width: 260px;
     padding: 8px;
     border: 1px solid #cbd4c8;
     border-radius: 8px;
+    background: #fff;
+    color: #26372d;
+    font: inherit;
+    font-size: 16px;
+}
+
+.interview-schedule-locked-note {
+    margin: 0;
+    line-height: 1.5;
 }
 
 .interview-slot-list,
@@ -5020,6 +5030,18 @@ transition-duration: 0.18s;
     color: #26372d;
     font: inherit;
     font-size: 11px;
+}
+
+.applicant-review-panel input[type="date"],
+.applicant-review-panel input[type="time"] {
+    min-height: 44px;
+    font-size: 16px;
+}
+
+.applicant-review-panel input:disabled {
+    background: #f1f3f0;
+    color: #78837a;
+    cursor: not-allowed;
 }
 
 .applicant-review-panel textarea {

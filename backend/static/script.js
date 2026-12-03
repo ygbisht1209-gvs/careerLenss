@@ -2018,16 +2018,39 @@ function renderProviderApplicants() {
         const review = currentApplicationReviews.get(application.id);
         const reviewPanel = document.createElement("div");
         reviewPanel.className = "applicant-review-panel";
-        const interviewLabel = document.createElement("label");
-        interviewLabel.textContent = "Interview date (optional)";
-        const interviewInput = document.createElement("input");
-        interviewInput.type = "datetime-local";
-        interviewInput.setAttribute("aria-label", `Interview date for ${application.applicant_name}`);
-        interviewInput.value = review?.interview_at ? toLocalDateTimeValue(review.interview_at) : "";
-        interviewInput.disabled = currentInterviewSlots.some(
+        const interviewAt = CareerLensInterviewTime.toLocalParts(review?.interview_at || "");
+        const hasBookedSlot = currentInterviewSlots.some(
             (slot) => slot.application_id === application.id && slot.status === "booked"
         );
-        interviewLabel.appendChild(interviewInput);
+        const interviewDateLabel = document.createElement("label");
+        interviewDateLabel.textContent = "Interview date (optional)";
+        const interviewDateInput = document.createElement("input");
+        interviewDateInput.type = "date";
+        interviewDateInput.id = `interview-date-${application.id}`;
+        interviewDateInput.setAttribute("aria-label", `Interview date for ${application.applicant_name}`);
+        interviewDateInput.value = interviewAt.date;
+        interviewDateInput.disabled = hasBookedSlot;
+        interviewDateLabel.htmlFor = interviewDateInput.id;
+        interviewDateLabel.appendChild(interviewDateInput);
+        const interviewTimeLabel = document.createElement("label");
+        interviewTimeLabel.textContent = "Interview time (your local time)";
+        const interviewTimeInput = document.createElement("input");
+        interviewTimeInput.type = "time";
+        interviewTimeInput.id = `interview-time-${application.id}`;
+        interviewTimeInput.setAttribute("aria-label", `Interview time for ${application.applicant_name}`);
+        interviewTimeInput.value = interviewAt.time;
+        interviewTimeInput.disabled = hasBookedSlot;
+        interviewTimeLabel.htmlFor = interviewTimeInput.id;
+        interviewTimeLabel.appendChild(interviewTimeInput);
+        if (hasBookedSlot) {
+            const bookedSlotNote = document.createElement("p");
+            bookedSlotNote.className = "muted-text interview-schedule-locked-note";
+            bookedSlotNote.textContent =
+                "A booked time controls this interview. Cancel it under Manage bookable interview times before changing the schedule.";
+            reviewPanel.append(interviewDateLabel, interviewTimeLabel, bookedSlotNote);
+        } else {
+            reviewPanel.append(interviewDateLabel, interviewTimeLabel);
+        }
         const notesLabel = document.createElement("label");
         notesLabel.textContent = "Reviewer notes (only visible to your hiring team)";
         const notesInput = document.createElement("textarea");
@@ -2040,7 +2063,13 @@ function renderProviderApplicants() {
         saveReview.type = "button";
         saveReview.className = "secondary-button";
         saveReview.textContent = "Save interview date and notes";
-        saveReview.addEventListener("click", () => saveApplicationReview(application.id, notesInput, interviewInput, saveReview));
+        saveReview.addEventListener("click", () => saveApplicationReview(
+            application.id,
+            notesInput,
+            interviewDateInput,
+            interviewTimeInput,
+            saveReview
+        ));
         const calendarButton = document.createElement("button");
         calendarButton.type = "button";
         calendarButton.className = "secondary-button";
@@ -2057,13 +2086,20 @@ function renderProviderApplicants() {
         const slotsSummary = document.createElement("summary");
         slotsSummary.textContent = "Manage bookable interview times";
         slotsPanel.appendChild(slotsSummary);
-        const slotsInputLabel = document.createElement("label");
-        slotsInputLabel.textContent = "Offer a new 30-minute time (your local time)";
-        const slotsInput = document.createElement("input");
-        slotsInput.type = "datetime-local";
-        slotsInput.id = `interview-slot-${application.id}`;
-        slotsInputLabel.htmlFor = slotsInput.id;
-        slotsInputLabel.appendChild(slotsInput);
+        const slotsDateLabel = document.createElement("label");
+        slotsDateLabel.textContent = "Offer date (your local time)";
+        const slotsDateInput = document.createElement("input");
+        slotsDateInput.type = "date";
+        slotsDateInput.id = `interview-slot-date-${application.id}`;
+        slotsDateLabel.htmlFor = slotsDateInput.id;
+        slotsDateLabel.appendChild(slotsDateInput);
+        const slotsTimeLabel = document.createElement("label");
+        slotsTimeLabel.textContent = "Offer time";
+        const slotsTimeInput = document.createElement("input");
+        slotsTimeInput.type = "time";
+        slotsTimeInput.id = `interview-slot-time-${application.id}`;
+        slotsTimeLabel.htmlFor = slotsTimeInput.id;
+        slotsTimeLabel.appendChild(slotsTimeInput);
         const addSlot = document.createElement("button");
         addSlot.type = "button";
         addSlot.className = "secondary-button";
@@ -2073,7 +2109,8 @@ function renderProviderApplicants() {
             || ["Hired", "Rejected", "Withdrawn"].includes(application.status);
         addSlot.addEventListener("click", () => addProviderInterviewSlot(
             application.id,
-            slotsInput,
+            slotsDateInput,
+            slotsTimeInput,
             addSlot
         ));
         const slotsList = document.createElement("div");
@@ -2113,8 +2150,13 @@ function renderProviderApplicants() {
                 slotsList.appendChild(slotRow);
             });
         }
-        slotsPanel.append(slotsInputLabel, addSlot, slotsList);
-        reviewPanel.append(interviewLabel, notesLabel, saveReview, calendarButton, slotsPanel);
+        slotsPanel.append(
+            slotsDateLabel,
+            slotsTimeLabel,
+            addSlot,
+            slotsList
+        );
+        reviewPanel.append(notesLabel, saveReview, calendarButton, slotsPanel);
         if (application.status === "Rejected") {
             const savedFeedback = currentApplicationRejectionFeedback.get(application.id);
             const rejectionDetails = document.createElement("details");
@@ -2207,12 +2249,6 @@ async function openApplicantResume(application, button) {
     }
 }
 
-function toLocalDateTimeValue(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
-
 function formatInterviewSlotTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "Time unavailable";
@@ -2222,14 +2258,21 @@ function formatInterviewSlotTime(value) {
     });
 }
 
-async function addProviderInterviewSlot(applicationId, input, button) {
-    const start = new Date(input.value);
-    if (!input.value || Number.isNaN(start.getTime())) {
+async function addProviderInterviewSlot(applicationId, dateInput, timeInput, button) {
+    let startsAt;
+    try {
+        startsAt = CareerLensInterviewTime.toIso(dateInput.value, timeInput.value);
+        if (!startsAt) {
+            throw new Error("Choose an interview date and time.");
+        }
+    } catch (error) {
         setMessage(
             document.getElementById("provider-applicants-message"),
-            "Choose a valid interview time.",
+            error.message || "Choose a valid interview date and time.",
             "error"
         );
+        if (!dateInput.value) dateInput.focus();
+        else timeInput.focus();
         return;
     }
     button.disabled = true;
@@ -2238,7 +2281,7 @@ async function addProviderInterviewSlot(applicationId, input, button) {
             `/api/provider/job-applications/${encodeURIComponent(applicationId)}/interview-slots`,
             {
                 method: "POST",
-                body: JSON.stringify({ starts_at: start.toISOString() })
+                body: JSON.stringify({ starts_at: startsAt })
             }
         );
         if (result.slot) currentInterviewSlots.push(result.slot);
@@ -2305,7 +2348,29 @@ async function updateProviderInterviewSlot(slot, button) {
     }
 }
 
-async function saveApplicationReview(applicationId, notesInput, interviewInput, button) {
+async function saveApplicationReview(
+    applicationId,
+    notesInput,
+    interviewDateInput,
+    interviewTimeInput,
+    button
+) {
+    let interviewAt;
+    try {
+        interviewAt = CareerLensInterviewTime.toIso(
+            interviewDateInput.value,
+            interviewTimeInput.value
+        );
+    } catch (error) {
+        setMessage(
+            document.getElementById("provider-applicants-message"),
+            error.message || "Choose a valid interview date and time.",
+            "error"
+        );
+        if (!interviewDateInput.value) interviewDateInput.focus();
+        else interviewTimeInput.focus();
+        return;
+    }
     const previousLabel = button.textContent;
     button.disabled = true;
     button.textContent = "Saving...";
@@ -2314,25 +2379,25 @@ async function saveApplicationReview(applicationId, notesInput, interviewInput, 
             method: "POST",
             body: JSON.stringify({
                 reviewer_notes: notesInput.value.trim(),
-                interview_at: interviewInput.value ? new Date(interviewInput.value).toISOString() : null
+                interview_at: interviewAt
             })
         });
         currentApplicationReviews.set(applicationId, {
             application_id: applicationId,
             reviewer_notes: notesInput.value.trim(),
-            interview_at: interviewInput.value ? new Date(interviewInput.value).toISOString() : null
+            interview_at: interviewAt
         });
         const calendarButton = button.parentElement.querySelector("[data-interview-calendar]");
-        if (calendarButton) calendarButton.hidden = !interviewInput.value;
+        if (calendarButton) calendarButton.hidden = !interviewAt;
         const addSlotButton = button.parentElement.querySelector("[data-add-interview-slot]");
         const application = currentJobApplications.find((item) => item.id === applicationId);
         if (addSlotButton) {
-            addSlotButton.disabled = Boolean(interviewInput.value)
+            addSlotButton.disabled = Boolean(interviewAt)
                 || ["Hired", "Rejected", "Withdrawn"].includes(application?.status);
         }
         setMessage(
             document.getElementById("provider-applicants-message"),
-            interviewInput.value
+            interviewAt
                 ? "Interview date and private reviewer notes saved."
                 : "Private reviewer notes saved.",
             "success"
@@ -2799,7 +2864,7 @@ function updateResumeVersionInputs() {
     const uploadOption = document.getElementById("resume-version-select").options[0];
     uploadOption.textContent = atLimit
         ? "10-version limit reached; choose a saved version"
-        : "Upload and save a new résumé version";
+        : "Upload and save a new resume version";
 }
 
 async function openJobApplication(job) {
@@ -2807,13 +2872,13 @@ async function openJobApplication(job) {
     jobApplicationForm.reset();
     setMessage(document.getElementById("job-application-message"), "");
     const versionSelect = document.getElementById("resume-version-select");
-    versionSelect.replaceChildren(new Option("Upload and save a new résumé version", ""));
+    versionSelect.replaceChildren(new Option("Upload and save a new resume version", ""));
     try {
         await loadResumeVersions();
         currentResumeVersions.forEach((version) => {
             const label = version.label
                 ? `${version.label} · ${formatApplicationTimelineTimestamp(version.created_at)}`
-                : `Résumé · ${formatApplicationTimelineTimestamp(version.created_at)}`;
+                : `Resume · ${formatApplicationTimelineTimestamp(version.created_at)}`;
             versionSelect.add(new Option(label, version.id));
         });
         setMessage(document.getElementById("job-application-message"), "");
@@ -2897,26 +2962,26 @@ async function submitJobApplication(event) {
         ? currentResumeVersions.find((version) => version.id === selectedVersionId)
         : null;
     if (selectedVersionId && !selectedVersion) {
-        setMessage(document.getElementById("job-application-message"), "Choose an available saved résumé version or upload a new one.", "error");
+        setMessage(document.getElementById("job-application-message"), "Choose an available saved resume version or upload a new one.", "error");
         button.disabled = false;
         return;
     }
     if (!selectedVersion && currentResumeVersions.length >= 10) {
         setMessage(
             document.getElementById("job-application-message"),
-            "You have reached the 10-version limit. Choose a saved résumé version or delete one before uploading another.",
+            "You have reached the 10-version limit. Choose a saved resume version or delete one before uploading another.",
             "error"
         );
         button.disabled = false;
         return;
     }
     if (!selectedVersion && (!(resumeFile instanceof File) || !resumeFile.name)) {
-        setMessage(document.getElementById("job-application-message"), "Choose a saved résumé version or upload a PDF before applying.", "error");
+        setMessage(document.getElementById("job-application-message"), "Choose a saved resume version or upload a PDF before applying.", "error");
         button.disabled = false;
         return;
     }
     if (!selectedVersion && resumeFile.size > maxResumeBytes) {
-        setMessage(document.getElementById("job-application-message"), `The résumé PDF must be ${Math.floor(maxResumeBytes / 1024 / 1024)} MB or smaller.`, "error");
+        setMessage(document.getElementById("job-application-message"), `The resume PDF must be ${Math.floor(maxResumeBytes / 1024 / 1024)} MB or smaller.`, "error");
         button.disabled = false;
         return;
     }
@@ -2924,12 +2989,12 @@ async function submitJobApplication(event) {
         !resumeFile.name.toLowerCase().endsWith(".pdf")
         || (resumeFile.type && resumeFile.type !== "application/pdf")
     )) {
-        setMessage(document.getElementById("job-application-message"), "Upload a PDF résumé file.", "error");
+        setMessage(document.getElementById("job-application-message"), "Upload a PDF resume file.", "error");
         button.disabled = false;
         return;
     }
     if (!document.getElementById("candidate-consent").checked) {
-        setMessage(document.getElementById("job-application-message"), "Confirm that you want to share your application and résumé with this provider.", "error");
+        setMessage(document.getElementById("job-application-message"), "Confirm that you want to share your application and resume with this provider.", "error");
         button.disabled = false;
         return;
     }
@@ -2951,7 +3016,7 @@ async function submitJobApplication(event) {
     let createdVersion = false;
     try {
         if (!selectedVersion) {
-            setMessage(document.getElementById("job-application-message"), "Saving your résumé version privately...");
+            setMessage(document.getElementById("job-application-message"), "Saving your resume version privately...");
             const resumeForm = new FormData();
             resumeForm.append("label", String(values.get("resume_version_label") || "").trim());
             resumeForm.append("resume", resumeFile, resumeFile.name);
@@ -2973,8 +3038,8 @@ async function submitJobApplication(event) {
         if (error) {
             if (createdVersion) {
                 throw new Error(error.code === "23505"
-                    ? "You have already applied for this job. Your résumé version remains saved privately for later applications."
-                    : "Your application could not be submitted. Your résumé version remains saved privately for later applications.");
+                    ? "You have already applied for this job. Your resume version remains saved privately for later applications."
+                    : "Your application could not be submitted. Your resume version remains saved privately for later applications.");
             }
             if (error.code === "23505") throw new Error("You have already applied for this job.");
             throw error;

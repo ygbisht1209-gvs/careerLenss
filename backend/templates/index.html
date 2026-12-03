@@ -10,6 +10,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="{{ url_for('static', filename='dashboard-ui.js') }}"></script>
     <script defer src="{{ url_for('static', filename='learning-ui.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='interview-time.js') }}"></script>
     <script defer src="{{ url_for('static', filename='script.js') }}"></script>
 </head>
 <body>
@@ -909,25 +910,25 @@
         <form id="job-application-form" class="tool-form">
             <div class="modal-heading"><div><p class="eyebrow">JOB APPLICATION</p><h2 id="job-application-title">Apply for this role</h2></div><button type="button" class="close-modal" id="close-job-application" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></div>
             <div id="job-application-response-metrics"></div>
-            <p class="application-sharing-note">Your name, email, introduction, résumé PDF, and saved profile or portfolio evidence will be shared with this job's provider for hiring review. Your résumé is stored privately and is visible only to you and the provider for this job.</p>
+            <p class="application-sharing-note">Your name, email, introduction, resume PDF, and saved profile or portfolio evidence will be shared with this job's provider for hiring review. Your resume is stored privately and is visible only to you and the provider for this job.</p>
             <label for="candidate-name">Your name</label>
             <input id="candidate-name" name="applicant_name" maxlength="80" required>
             <label for="candidate-email">Email address</label>
             <input id="candidate-email" name="applicant_email" type="email" maxlength="254" required>
-            <label for="resume-version-select">Résumé version to share</label>
+            <label for="resume-version-select">Resume version to share</label>
             <select id="resume-version-select" name="resume_version_id">
-                <option value="">Upload and save a new résumé version</option>
+                <option value="">Upload and save a new resume version</option>
             </select>
             <p class="muted-text">Only the version selected for this application is shared with its provider. Saved versions stay private to you unless selected for an application.</p>
-            <label for="candidate-resume">New résumé version (PDF, max 5 MB)</label>
+            <label for="candidate-resume">New resume version (PDF, max 5 MB)</label>
             <input id="candidate-resume" name="resume" type="file" accept=".pdf,application/pdf" required>
             <label for="resume-version-label">Version label</label>
-            <input id="resume-version-label" name="resume_version_label" maxlength="100" required placeholder="e.g. Backend-focused résumé">
+            <input id="resume-version-label" name="resume_version_label" maxlength="100" required placeholder="e.g. Backend-focused resume">
             <label for="candidate-note">Message to the provider <span class="muted-text">(optional)</span></label>
             <textarea id="candidate-note" name="cover_note" rows="6" maxlength="4000" placeholder="Share a brief introduction or relevant experience..."></textarea>
             <label class="ai-consent">
                 <input id="candidate-consent" name="sharing_consent" type="checkbox" required>
-                <span>I agree to share these application details, my résumé, and my saved profile or portfolio evidence with this job's provider for recruitment.</span>
+                <span>I agree to share these application details, my resume, and my saved profile or portfolio evidence with this job's provider for recruitment.</span>
             </label>
             <button type="submit" class="primary-button" id="job-application-submit">Submit application</button>
             <p id="job-application-message" class="form-message" role="status" aria-live="polite"></p>
