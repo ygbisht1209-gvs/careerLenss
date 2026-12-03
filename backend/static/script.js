@@ -656,6 +656,9 @@ function supabaseErrorMessage(error) {
     ) {
         return "The employer profile field is missing. In the same Supabase project configured by backend/.env, run backend/migrations/phase11_employer_profile.sql, then reload CareerLens.";
     }
+    if (error?.code === "42501" && /user_accounts/i.test(errorText)) {
+        return "Supabase blocked the employer job-title update. In the same Supabase project configured by backend/.env, run backend/migrations/phase11_employer_profile.sql to restore the employer profile update permission, then reload and try again.";
+    }
     if (/resume_versions|resume_version_id/i.test(errorText)) {
         return "Résumé version tracking is not set up yet. Run backend/migrations/phase22_resume_versions.sql in the Supabase SQL Editor, then reload CareerLens.";
     }
