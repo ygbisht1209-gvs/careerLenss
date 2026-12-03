@@ -5186,7 +5186,7 @@ document.querySelectorAll(".ai-assistant-tab").forEach((button) => {
         text.minLength = task === "ask_question" ? 2 : 40;
         text.placeholder = task === "ask_question"
             ? "Ask a career question and include any context that would help."
-            : "Paste the résumé excerpt or interview answer you want help with.";
+            : "Paste the resume excerpt or interview answer you want help with.";
         document.getElementById("ai-role").value = task === "ask_question" ? "Career guidance" : "";
     });
 });
