@@ -656,8 +656,17 @@ function supabaseErrorMessage(error) {
     ) {
         return "The employer profile field is missing. In the same Supabase project configured by backend/.env, run backend/migrations/phase11_employer_profile.sql, then reload CareerLens.";
     }
-    if (error?.code === "42501" && /user_accounts/i.test(errorText)) {
-        return "Supabase blocked the employer job-title update. In the same Supabase project configured by backend/.env, run backend/migrations/phase11_employer_profile.sql to restore the employer profile update permission, then reload and try again.";
+    if (
+        error?.code === "42501"
+        && /user_accounts|update_my_employer_recruiter_title/i.test(errorText)
+    ) {
+        return "Supabase blocked the employer job-title update. In the same Supabase project configured by backend/.env, run backend/migrations/phase_32_employer_recruiter_title_rpc.sql, then reload and try again.";
+    }
+    if (
+        error?.code === "PGRST202"
+        && /update_my_employer_recruiter_title/i.test(errorText)
+    ) {
+        return "Employer job-title saving is not installed yet. In the same Supabase project configured by backend/.env, run backend/migrations/phase_32_employer_recruiter_title_rpc.sql, then reload CareerLens.";
     }
     if (/resume_versions|resume_version_id/i.test(errorText)) {
         return "Résumé version tracking is not set up yet. Run backend/migrations/phase22_resume_versions.sql in the Supabase SQL Editor, then reload CareerLens.";
@@ -3625,10 +3634,10 @@ async function saveEmployerProfile(event) {
         return;
     }
 
-    const { error } = await supabaseClient
-        .from("user_accounts")
-        .update({ recruiter_title: recruiterTitle })
-        .eq("user_id", currentUser.id);
+    const { error } = await supabaseClient.rpc(
+        "update_my_employer_recruiter_title",
+        { _recruiter_title: recruiterTitle }
+    );
     if (error) {
         setMessage(
             message,

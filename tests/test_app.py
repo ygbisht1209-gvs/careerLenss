@@ -1105,6 +1105,40 @@ class CareerLensApiTests(unittest.TestCase):
         self.assertNotIn("phone", migration)
         self.assertIn("set public = false", schema)
 
+    def test_employer_title_rpc_is_provider_scoped_in_schema_and_migration(self):
+        repository_root = Path(__file__).parents[1]
+        migration = (
+            repository_root
+            / "backend"
+            / "migrations"
+            / "phase_32_employer_recruiter_title_rpc.sql"
+        ).read_text(encoding="utf-8")
+        schema = (repository_root / "backend" / "supabase_schema.sql").read_text(
+            encoding="utf-8"
+        )
+        client = (
+            repository_root / "backend" / "static" / "script.js"
+        ).read_text(encoding="utf-8")
+
+        for sql in (migration, schema):
+            self.assertIn("security definer", sql)
+            self.assertIn("set search_path = ''", sql)
+            self.assertIn("not public.is_job_provider()", sql)
+            self.assertIn("where user_id = (select auth.uid())", sql)
+            self.assertIn("and account_type = 'job_provider'", sql)
+            self.assertIn(
+                "revoke all on function public.update_my_employer_recruiter_title(text)",
+                sql,
+            )
+            self.assertIn(
+                "grant execute on function public.update_my_employer_recruiter_title(text)",
+                sql,
+            )
+        self.assertIn(
+            'supabaseClient.rpc(\n        "update_my_employer_recruiter_title"',
+            client,
+        )
+
     def test_config_reports_missing_supabase_values(self):
         with patch.object(app_module, "SUPABASE_URL", ""):
             response = self.client.get("/api/config")

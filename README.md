@@ -110,6 +110,11 @@ is not shared across multiple workers or instances.
     [`backend/migrations/phase_31.sql`](backend/migrations/phase_31.sql)
     after Phase 30. Run Phases 29, 30, and 31 in order; each migration is
     rerunnable and the application never applies them automatically.
+20. For employer job-title saves, run
+    [`backend/migrations/phase_32_employer_recruiter_title_rpc.sql`](backend/migrations/phase_32_employer_recruiter_title_rpc.sql)
+    after Phase 11. It exposes a scoped RPC that allows an authenticated job
+    provider to update only their own public title. The migration is rerunnable;
+    the app does not apply it automatically.
 
 The learning catalogue is intentionally administrator-managed through the
 Supabase SQL Editor. Add a category and resources only after verifying their
@@ -171,6 +176,9 @@ For employer accounts, run
 [`backend/migrations/phase11_employer_profile.sql`](backend/migrations/phase11_employer_profile.sql)
 to enable the Employer Profile page and show recruiters' names and job titles
 on published listings. Account email and phone remain private.
+Then run
+[`backend/migrations/phase_32_employer_recruiter_title_rpc.sql`](backend/migrations/phase_32_employer_recruiter_title_rpc.sql)
+to enable the provider-scoped job-title save operation.
 
 After running the base schema, run
 [`backend/migrations/phase5_portfolio.sql`](backend/migrations/phase5_portfolio.sql)
